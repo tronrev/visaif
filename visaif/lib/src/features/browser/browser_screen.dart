@@ -4,8 +4,10 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:visaif/src/features/browser/autofill/autofill_engine.dart';
 import 'package:visaif/src/features/browser/cookie_store.dart';
+import 'package:visaif/src/features/browser/country_bookmarks.dart';
 import 'package:visaif/src/features/browser/credential_store.dart';
 import 'package:visaif/src/features/profiles/passport_ocr_service.dart';
 import 'package:visaif/src/features/profiles/profile.dart';
@@ -22,23 +24,10 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
   final _urlCtrl = TextEditingController(
     text: 'https://tm30.immigration.go.th/tm30/',
   );
-  final Map<String, List<BookmarkSite>> _countrySites = {
-    'Thailand': const [
-      BookmarkSite('TM30 (Residence Notification)', 'https://tm30.immigration.go.th/tm30/'),
-      BookmarkSite('TDAC (Arrival Card)', 'https://tdac.immigration.go.th/arrival-card'),
-      BookmarkSite('DTV e-Visa', 'https://www.thaievisa.go.th/'),
-      BookmarkSite('Thailand Privilege (Elite Visa)', 'https://www.thailandprivilege.co.th/'),
-      BookmarkSite('Thailand Immigration', 'https://www.immigration.go.th/'),
-    ],
-    'Singapore': const [
-      BookmarkSite('ICA e-Services', 'https://www.ica.gov.sg/'),
-      BookmarkSite('SG Arrival Card', 'https://eservices.ica.gov.sg/sgarrivalcard/'),
-    ],
-    'Malaysia': const [
-      BookmarkSite('Malaysia Digital Arrival Card', 'https://imigresen-online.imi.gov.my/mdac/main'),
-      BookmarkSite('eVISA Malaysia', 'https://malaysiavisa.imi.gov.my/'),
-    ],
-  };
+  final Map<String, List<BookmarkSite>> _countrySites = CountryBookmarks.data;
+  static const _prefCountry = 'launcher.default.country';
+  static const _prefSite = 'launcher.default.site';
+
   String _selectedCountry = 'Thailand';
   String? _selectedSiteUrl;
   InAppWebViewController? _controller;
@@ -55,6 +44,42 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
   void initState() {
     super.initState();
     _selectedSiteUrl = _countrySites[_selectedCountry]?.firstOrNull?.url;
+    _loadLauncherDefaults();
+  }
+
+  Future<void> _loadLauncherDefaults() async {
+    final prefs = await SharedPreferences.getInstance();
+    final savedCountry = prefs.getString(_prefCountry);
+    final savedSite = prefs.getString(_prefSite);
+
+    if (!mounted) return;
+    if (savedCountry != null && _countrySites.containsKey(savedCountry)) {
+      final sites = _countrySites[savedCountry] ?? const <BookmarkSite>[];
+      final validSite = sites.any((s) => s.url == savedSite);
+      setState(() {
+        _selectedCountry = savedCountry;
+        _selectedSiteUrl = validSite
+            ? savedSite
+            : sites.firstOrNull?.url;
+      });
+
+      if (_selectedSiteUrl != null) {
+        _urlCtrl.text = _selectedSiteUrl!;
+        if (_controller != null) {
+          await _go();
+        }
+      }
+    }
+  }
+
+  Future<void> _saveLauncherDefaults() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_prefCountry, _selectedCountry);
+    if (_selectedSiteUrl != null) {
+      await prefs.setString(_prefSite, _selectedSiteUrl!);
+    }
+    if (!mounted) return;
+    setState(() => _status = 'Saved startup bookmark');
   }
 
   @override
@@ -292,6 +317,12 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
             onPressed: _selectedSiteUrl == null ? null : _openSelectedSite,
             icon: const Icon(Icons.open_in_new),
             label: const Text('Open'),
+          ),
+          const SizedBox(width: 6),
+          OutlinedButton.icon(
+            onPressed: _selectedSiteUrl == null ? null : _saveLauncherDefaults,
+            icon: const Icon(Icons.star_border),
+            label: const Text('Set startup'),
           ),
         ],
       ),
@@ -642,12 +673,6 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
       );
     }
   }
-}
-
-class BookmarkSite {
-  const BookmarkSite(this.name, this.url);
-  final String name;
-  final String url;
 }
 
 extension<T> on Iterable<T> {
