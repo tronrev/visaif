@@ -38,7 +38,7 @@ class AutofillEngine {
     });
 
     final js = '''
-      (() => {
+      (async () => {
         const input = $payload;
         const out = [];
 
@@ -159,6 +159,90 @@ class AutofillEngine {
           return { el: picked.el, via: `label:\${picked.txt.slice(0, 60)}` };
         };
 
+        const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+        const findLabelNode = (hints) => {
+          const hs = (hints || []).map(norm);
+          if (!hs.length) return null;
+          for (const el of labelElements) {
+            const txt = norm(el.textContent || el.innerText);
+            if (!txt || txt.length > 120) continue;
+            if (hs.some(h => txt.includes(h))) return el;
+          }
+          return null;
+        };
+
+        const clickBestOption = (wantedTexts) => {
+          const wanted = (wantedTexts || []).map(norm).filter(Boolean);
+          const candidates = Array.from(document.querySelectorAll(
+            '[role="option"], mat-option, .mat-option, li, .v-list-item, button, div'
+          )).filter(el => {
+            const txt = norm(el.textContent || el.innerText);
+            if (!txt) return false;
+            const rect = el.getBoundingClientRect();
+            if (rect.width <= 0 || rect.height <= 0) return false;
+            const style = window.getComputedStyle(el);
+            if (!style || style.display === 'none' || style.visibility === 'hidden') return false;
+            return true;
+          });
+
+          let pick = null;
+          for (const w of wanted) {
+            pick = candidates.find(el => norm(el.textContent || el.innerText).includes(w));
+            if (pick) break;
+          }
+          if (!pick) pick = candidates.find(el => {
+            const t = norm(el.textContent || el.innerText);
+            return t.includes('female') || t.includes('หญิง');
+          });
+          if (!pick && candidates.length) pick = candidates[0];
+          if (!pick) return false;
+
+          pick.click();
+          return true;
+        };
+
+        const fillGenderByClick = async () => {
+          const labelNode = findLabelNode(input.labels['gender'] || ['Gender', 'เพศ']);
+          if (!labelNode) return false;
+          const field = nearestFieldFromLabel(labelNode);
+          if (!field) return false;
+
+          field.click();
+          field.dispatchEvent(new Event('mousedown', { bubbles: true }));
+          field.dispatchEvent(new Event('click', { bubbles: true }));
+          await sleep(120);
+
+          const target = norm(input.values['gender'] || '');
+          const wantsFemale = target.includes('female') || target.includes('f');
+          const ok = clickBestOption(wantsFemale
+            ? ['female', 'หญิง']
+            : ['male', 'ชาย']);
+
+          return !!ok;
+        };
+
+        const pickNationalityViaSearch = async () => {
+          const labelNode = findLabelNode(input.labels['nationality'] || ['Nationality', 'สัญชาติ']);
+          if (!labelNode) return false;
+
+          const block = labelNode.closest('div, td, section, form') || labelNode.parentElement;
+          if (!block) return false;
+
+          const searchBtn = block.querySelector('button, [role="button"], .material-icons, .mat-icon');
+          if (!searchBtn) return false;
+
+          searchBtn.click();
+          await sleep(150);
+
+          const n = norm(input.values['nationality'] || '');
+          const wants = [];
+          if (n) wants.push(n);
+          if (n.includes('chinese')) wants.push('china', "people's republic of china", 'chn', 'จีน');
+
+          return clickBestOption(wants);
+        };
+
         // TM30 Birth Date has 3 fields side-by-side with one label.
         const assignBirthDateGroup = () => {
           const all = Array.from(document.querySelectorAll('input[type="text"], input:not([type]), input[type="number"]'));
@@ -230,6 +314,13 @@ class AutofillEngine {
           }
         }
 
+        // TM30 custom widgets: force-click selection after generic fill.
+        const gOk = await fillGenderByClick();
+        out.push({ key: 'gender', ok: !!gOk, note: gOk ? 'gender_click_select' : 'gender_click_failed' });
+
+        const nOk = await pickNationalityViaSearch();
+        out.push({ key: 'nationality', ok: !!nOk, note: nOk ? 'nationality_search_select' : 'nationality_search_failed' });
+
         return out;
       })();
     ''';
@@ -237,14 +328,16 @@ class AutofillEngine {
     final raw = await controller.evaluateJavascript(source: js);
     final List<dynamic> rows = raw is List ? raw : [];
 
-    final results = rows
-        .map((e) => FillFieldResult(
-              key: e['key'] as String,
-              ok: e['ok'] as bool,
-              note: e['note'] as String?,
-            ))
-        .toList();
+    final byKey = <String, FillFieldResult>{};
+    for (final e in rows) {
+      final key = e['key'] as String;
+      byKey[key] = FillFieldResult(
+        key: key,
+        ok: e['ok'] as bool,
+        note: e['note'] as String?,
+      );
+    }
 
-    return FillRunResult(siteId: 'tm30', results: results);
+    return FillRunResult(siteId: 'tm30', results: byKey.values.toList());
   }
 }
