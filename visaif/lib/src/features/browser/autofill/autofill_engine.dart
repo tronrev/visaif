@@ -101,10 +101,11 @@ class AutofillEngine {
           el.dispatchEvent(new Event('blur', { bubbles: true }));
         };
 
-        const setValue = (el, value) => {
+        const setValue = async (el, value) => {
           const tag = (el.tagName || '').toLowerCase();
           const v = (value ?? '').toString();
           el.focus();
+          await humanPause(90, 220);
 
           if (tag === 'select') {
             const wanted = norm(v);
@@ -112,22 +113,37 @@ class AutofillEngine {
             let matched = opts.find(o => norm(o.textContent).includes(wanted) || norm(o.value) === wanted);
             if (!matched && opts.length > 0) matched = opts[0];
             if (matched) el.value = matched.value;
+            await humanPause(80, 180);
             dispatchAll(el);
             const selectedText = norm((el.options && el.selectedIndex >= 0) ? el.options[el.selectedIndex].textContent : el.value);
             return selectedText.includes(wanted) || norm(el.value) === wanted;
           }
 
           if ('value' in el) {
-            el.value = v;
+            // simulate human typing (not instant set)
+            el.value = '';
             dispatchAll(el);
+            await humanPause(60, 140);
+            for (const ch of v) {
+              el.value = (el.value || '') + ch;
+              el.dispatchEvent(new Event('input', { bubbles: true }));
+              await humanPause(25, 85);
+            }
+            dispatchAll(el);
+            await humanPause(60, 140);
             return norm(el.value) === norm(v);
           }
 
           // role=combobox or other custom fields
-          el.click();
-          if ('value' in el) el.value = v;
-          dispatchAll(el);
-          return ('value' in el) ? norm(el.value) === norm(v) : true;
+          clickElement(el);
+          await humanPause(80, 180);
+          if ('value' in el) {
+            el.value = v;
+            dispatchAll(el);
+            await humanPause(60, 140);
+            return norm(el.value) === norm(v);
+          }
+          return true;
         };
 
         const queryBySelectors = (key) => {
@@ -204,6 +220,10 @@ class AutofillEngine {
         };
 
         const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+        const jitter = (min, max) => Math.floor(min + Math.random() * (max - min + 1));
+        const humanPause = async (min = 120, max = 360) => {
+          await sleep(jitter(min, max));
+        };
 
         const findLabelNode = (hints) => {
           const hs = (hints || []).map(norm);
@@ -219,7 +239,7 @@ class AutofillEngine {
           return matches[0].el;
         };
 
-        const clickBestOption = (wantedTexts) => {
+        const clickBestOption = async (wantedTexts) => {
           const wanted = (wantedTexts || []).map(norm).filter(Boolean);
           const optionSel = [
             '[role="option"]',
@@ -245,7 +265,9 @@ class AutofillEngine {
           if (!pick) return false;
 
           const clickable = pick.closest('mat-option, [role="option"], li, button, .v-list-item') || pick;
+          await humanPause(120, 260);
           clickElement(clickable);
+          await humanPause(180, 360);
           return true;
         };
 
@@ -314,7 +336,7 @@ class AutofillEngine {
 
           const target = triggers[0];
           clickElement(target);
-          await sleep(320);
+          await humanPause(260, 520);
           return true;
         };
 
@@ -329,7 +351,7 @@ class AutofillEngine {
 
           const target = norm(input.values['gender'] || '');
           const wantsFemale = target.includes('female') || target === 'f';
-          const ok = clickBestOption(wantsFemale ? ['female', 'หญิง'] : ['male', 'ชาย']);
+          const ok = await clickBestOption(wantsFemale ? ['female', 'หญิง'] : ['male', 'ชาย']);
           dbg(`gender: optionPicked=\${ok}`);
           return !!ok;
         };
@@ -363,7 +385,7 @@ class AutofillEngine {
           if (searchBtn) {
             dbg('nationality: searchButtonFound=true');
             clickElement(searchBtn.closest('button, [role="button"], .mat-icon-button, .v-input__prepend-inner, .v-field__prepend-inner') || searchBtn);
-            await sleep(320);
+            await humanPause(260, 520);
           } else {
             dbg('nationality: searchButtonFound=false');
             const opened = await openDropdownNearLabel(labelNode);
@@ -385,20 +407,20 @@ class AutofillEngine {
             popupInput.value = query;
             popupInput.dispatchEvent(new Event('input', { bubbles: true }));
             popupInput.dispatchEvent(new Event('change', { bubbles: true }));
-            await sleep(260);
+            await humanPause(220, 480);
           }
 
           const wants = [];
           if (n) wants.push(n);
           if (n.includes('chinese')) wants.push('china', "people's republic of china", 'chn', 'จีน');
 
-          const ok = clickBestOption(wants);
+          const ok = await clickBestOption(wants);
           dbg(`nationality: optionPicked=\${ok}`);
           return ok;
         };
 
         // TM30 Birth Date has 3 fields side-by-side with one label.
-        const assignBirthDateGroup = () => {
+        const assignBirthDateGroup = async () => {
           const all = Array.from(document.querySelectorAll('input[type="text"], input:not([type]), input[type="number"]'));
           const small = all.filter(el => {
             const max = parseInt(el.getAttribute('maxlength') || '0', 10);
@@ -425,9 +447,11 @@ class AutofillEngine {
           const day = input.values['dobDay'] || '';
           const month = input.values['dobMonth'] || '';
           const year = input.values['dobYear'] || '';
-          setValue(targets[0], day);
-          setValue(targets[1], month);
-          setValue(targets[2], year);
+          await setValue(targets[0], day);
+          await humanPause(120, 260);
+          await setValue(targets[1], month);
+          await humanPause(120, 260);
+          await setValue(targets[2], year);
           out.push({ key: 'dobDay', ok: true, note: 'birth_group' });
           out.push({ key: 'dobMonth', ok: true, note: 'birth_group' });
           out.push({ key: 'dobYear', ok: true, note: 'birth_group' });
@@ -450,12 +474,13 @@ class AutofillEngine {
             continue;
           }
 
-          const done = setValue(picked.el, value);
+          const done = await setValue(picked.el, value);
           out.push({ key, ok: !!done, note: picked.via });
+          await humanPause(140, 320);
         }
 
         // fill DOB in grouped manner, fallback individually
-        if (!assignBirthDateGroup()) {
+        if (!(await assignBirthDateGroup())) {
           for (const key of ['dobDay', 'dobMonth', 'dobYear']) {
             const value = input.values[key] ?? '';
             let picked = queryBySelectors(key);
@@ -464,12 +489,15 @@ class AutofillEngine {
               out.push({ key, ok: false, note: 'not_found' });
               continue;
             }
-            const done = setValue(picked.el, value);
+            const done = await setValue(picked.el, value);
             out.push({ key, ok: !!done, note: picked.via });
+            await humanPause(140, 320);
           }
         }
 
         // TM30 custom widgets: force-click selection after generic fill.
+        await humanPause(260, 520);
+
         let gOk = false;
         try {
           gOk = await fillGenderByClick();
