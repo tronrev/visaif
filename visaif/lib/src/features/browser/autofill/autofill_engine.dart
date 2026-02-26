@@ -434,16 +434,40 @@ class AutofillEngine {
       })();
     ''';
 
-    final raw = await controller.evaluateJavascript(source: js);
-    final List<dynamic> rows = raw is List ? raw : [];
+    dynamic raw;
+    try {
+      final asyncRes = await controller.callAsyncJavaScript(functionBody: js);
+      raw = asyncRes?.value;
+    } catch (_) {
+      raw = await controller.evaluateJavascript(source: js);
+    }
+
+    List<dynamic> rows;
+    if (raw is List) {
+      rows = raw;
+    } else if (raw is String && raw.trim().startsWith('[')) {
+      rows = (jsonDecode(raw) as List<dynamic>);
+    } else {
+      rows = [];
+    }
 
     final byKey = <String, FillFieldResult>{};
     for (final e in rows) {
-      final key = e['key'] as String;
+      if (e is! Map) continue;
+      final key = (e['key'] ?? '').toString();
+      if (key.isEmpty) continue;
       byKey[key] = FillFieldResult(
         key: key,
-        ok: e['ok'] as bool,
-        note: e['note'] as String?,
+        ok: e['ok'] == true,
+        note: e['note']?.toString(),
+      );
+    }
+
+    if (debug && byKey.values.where((r) => r.key.startsWith('_debug')).isEmpty) {
+      byKey['_debug:fallback'] = FillFieldResult(
+        key: '_debug:fallback',
+        ok: true,
+        note: 'No JS debug rows. rawType=${raw.runtimeType}, rows=${rows.length}',
       );
     }
 
