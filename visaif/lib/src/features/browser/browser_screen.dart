@@ -1,9 +1,12 @@
+import 'dart:convert';
+
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:visaif/src/features/browser/autofill/autofill_engine.dart';
 import 'package:visaif/src/features/browser/cookie_store.dart';
+import 'package:visaif/src/features/browser/credential_store.dart';
 import 'package:visaif/src/features/profiles/passport_ocr_service.dart';
 import 'package:visaif/src/features/profiles/profile.dart';
 import 'package:visaif/src/features/profiles/profile_providers.dart';
@@ -21,6 +24,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
   );
   InAppWebViewController? _controller;
   final _cookieStore = ProfileCookieStore();
+  final _credentialStore = ProfileCredentialStore();
   final _ocr = PassportOcrService();
   Uri _current = Uri.parse('https://tm30.immigration.go.th/tm30/');
   String _status = 'Ready';
@@ -148,6 +152,19 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
               initialUrlRequest: URLRequest(url: WebUri(_urlCtrl.text)),
               onWebViewCreated: (c) async {
                 _controller = c;
+                c.addJavaScriptHandler(
+                  handlerName: 'visaifCredentialsSubmit',
+                  callback: (args) async {
+                    if (args.isEmpty || args.first is! Map) return;
+                    final m = args.first as Map;
+                    await _onCredentialSubmitted(
+                      username: (m['username'] ?? '').toString(),
+                      password: (m['password'] ?? '').toString(),
+                      url: (m['url'] ?? '').toString(),
+                    );
+                  },
+                );
+
                 // Restore cookies immediately so they are present when the
                 // WebView finishes loading (important after hot reload where
                 // the native WKWebView is torn down and recreated).
@@ -169,6 +186,8 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                   if (activeId != null) {
                     await _cookieStore.saveFor(profileId: activeId, uri: uri);
                   }
+                  await _injectCredentialSubmitHook(c);
+                  await _autofillLoginIfSaved(c, uri);
                 }
               },
             ),
@@ -249,6 +268,148 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
         ),
       );
     }
+  }
+
+  Future<void> _injectCredentialSubmitHook(InAppWebViewController c) async {
+    const js = '''
+      (() => {
+        if (window.__visaifCredHookInstalled) return;
+        window.__visaifCredHookInstalled = true;
+
+        const forms = Array.from(document.querySelectorAll('form'));
+        const hasPassword = (f) => !!f.querySelector('input[type="password"]');
+        const targetForms = forms.filter(hasPassword);
+
+        const pickUsername = (form) => {
+          return form.querySelector(
+            'input[type="email"], input[name*="user" i], input[id*="user" i], input[name*="email" i], input[type="text"]'
+          );
+        };
+
+        const onSubmit = (form) => {
+          const u = pickUsername(form);
+          const p = form.querySelector('input[type="password"]');
+          const username = u?.value || '';
+          const password = p?.value || '';
+          if (!username || !password) return;
+          try {
+            window.flutter_inappwebview.callHandler('visaifCredentialsSubmit', {
+              url: location.href,
+              username,
+              password,
+            });
+          } catch (_) {}
+        };
+
+        for (const f of targetForms) {
+          f.addEventListener('submit', () => onSubmit(f), { capture: true });
+        }
+      })();
+    ''';
+
+    try {
+      await c.evaluateJavascript(source: js);
+    } catch (_) {}
+  }
+
+  bool _looksLikeLoginPage(Uri uri) {
+    final u = uri.toString().toLowerCase();
+    return u.contains('login') || u.contains('signin') || u.contains('logon');
+  }
+
+  Future<void> _autofillLoginIfSaved(InAppWebViewController c, Uri uri) async {
+    final profileId = ref.read(activeProfileIdProvider);
+    if (profileId == null || !_looksLikeLoginPage(uri)) return;
+
+    final cred = await _credentialStore.read(profileId: profileId, host: uri.host);
+    if (cred == null) return;
+
+    final payloadUser = jsonEncode(cred.username);
+    final payloadPass = jsonEncode(cred.password);
+
+    final js = '''
+      (() => {
+        const username = $payloadUser;
+        const password = $payloadPass;
+
+        const form = Array.from(document.querySelectorAll('form')).find(
+          f => f.querySelector('input[type="password"]')
+        );
+        if (!form) return false;
+
+        const u = form.querySelector(
+          'input[type="email"], input[name*="user" i], input[id*="user" i], input[name*="email" i], input[type="text"]'
+        );
+        const p = form.querySelector('input[type="password"]');
+        if (!u || !p) return false;
+
+        u.focus();
+        u.value = username;
+        u.dispatchEvent(new Event('input', { bubbles: true }));
+        u.dispatchEvent(new Event('change', { bubbles: true }));
+
+        p.focus();
+        p.value = password;
+        p.dispatchEvent(new Event('input', { bubbles: true }));
+        p.dispatchEvent(new Event('change', { bubbles: true }));
+
+        return true;
+      })();
+    ''';
+
+    try {
+      final ok = await c.evaluateJavascript(source: js);
+      if (ok == true) {
+        setState(() => _status = 'Autofilled saved credentials for ${uri.host}');
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _onCredentialSubmitted({
+    required String username,
+    required String password,
+    required String url,
+  }) async {
+    if (username.isEmpty || password.isEmpty) return;
+
+    final profileId = ref.read(activeProfileIdProvider);
+    if (profileId == null) return;
+
+    final uri = Uri.tryParse(url);
+    if (uri == null || uri.host.isEmpty) return;
+
+    if (!mounted) return;
+    final save = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Save password?'),
+        content: Text(
+          'Save login for ${uri.host} to this profile?\n\nUsername: $username',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Not now'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+
+    if (save != true) return;
+
+    await _credentialStore.save(
+      profileId: profileId,
+      host: uri.host,
+      username: username,
+      password: password,
+    );
+
+    if (!mounted) return;
+    setState(() => _status = 'Saved credentials for ${uri.host} in current profile');
   }
 
   Future<void> _createProfile() async {
