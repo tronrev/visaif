@@ -28,7 +28,7 @@ class AutofillEngine {
     PassportProfile profile,
   ) async {
     final values = Tm30FieldMapping.values(profile);
-    final selectors = Tm30FieldMapping.selectors;
+    const selectors = Tm30FieldMapping.selectors;
 
     final payload = jsonEncode({'values': values, 'selectors': selectors});
 
