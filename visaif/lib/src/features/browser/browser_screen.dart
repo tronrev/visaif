@@ -326,14 +326,11 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                 for (final s in sites)
                   DropdownMenuItem(value: s.url, child: Text(s.name, overflow: TextOverflow.ellipsis)),
               ],
-              onChanged: (v) => setState(() => _selectedSiteUrl = v),
+              onChanged: (v) async {
+                setState(() => _selectedSiteUrl = v);
+                await _openSelectedSite();
+              },
             ),
-          ),
-          const SizedBox(width: 8),
-          ElevatedButton.icon(
-            onPressed: _selectedSiteUrl == null ? null : _openSelectedSite,
-            icon: const Icon(Icons.open_in_new),
-            label: const Text('Open'),
           ),
           const SizedBox(width: 6),
           OutlinedButton.icon(
