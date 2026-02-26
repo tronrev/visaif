@@ -378,6 +378,18 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
     final uri = Uri.tryParse(url);
     if (uri == null || uri.host.isEmpty) return;
 
+    final existing = await _credentialStore.read(
+      profileId: profileId,
+      host: uri.host,
+    );
+
+    // If nothing changed, do not prompt again.
+    if (existing != null &&
+        existing.username == username &&
+        existing.password == password) {
+      return;
+    }
+
     if (!mounted) return;
     final save = await showDialog<bool>(
       context: context,
