@@ -146,7 +146,16 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                 thirdPartyCookiesEnabled: true,
               ),
               initialUrlRequest: URLRequest(url: WebUri(_urlCtrl.text)),
-              onWebViewCreated: (c) => _controller = c,
+              onWebViewCreated: (c) async {
+                _controller = c;
+                // Restore cookies immediately so they are present when the
+                // WebView finishes loading (important after hot reload where
+                // the native WKWebView is torn down and recreated).
+                final id = ref.read(activeProfileIdProvider);
+                if (id != null && _current.host.isNotEmpty) {
+                  await _cookieStore.restoreFor(profileId: id, uri: _current);
+                }
+              },
               onLoadStop: (c, uri) async {
                 if (uri != null) {
                   _urlCtrl.text = uri.toString();
@@ -218,7 +227,8 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
           content: SizedBox(
             width: 640,
             child: SingleChildScrollView(
-              child: SelectableText(debugText.isEmpty ? 'No debug log.' : debugText),
+              child: SelectableText(
+                  debugText.isEmpty ? 'No debug log.' : debugText),
             ),
           ),
           actions: [
