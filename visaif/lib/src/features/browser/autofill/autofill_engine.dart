@@ -62,6 +62,30 @@ class AutofillEngine {
           return rect.width > 0 && rect.height > 0;
         };
 
+        const isVisible = (el) => {
+          if (!el) return false;
+          const rect = el.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0) return false;
+          const style = window.getComputedStyle(el);
+          return !!style && style.display !== 'none' && style.visibility !== 'hidden';
+        };
+
+        const clickElement = (el) => {
+          if (!el) return false;
+          try {
+            el.scrollIntoView({ block: 'center', inline: 'center' });
+          } catch (_) {}
+          try { el.focus && el.focus(); } catch (_) {}
+          const events = ['pointerdown', 'mousedown', 'mouseup', 'click'];
+          for (const type of events) {
+            try {
+              el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
+            } catch (_) {}
+          }
+          try { el.click && el.click(); } catch (_) {}
+          return true;
+        };
+
         const dispatchAll = (el) => {
           el.dispatchEvent(new Event('input', { bubbles: true }));
           el.dispatchEvent(new Event('change', { bubbles: true }));
@@ -186,14 +210,6 @@ class AutofillEngine {
           return matches[0].el;
         };
 
-        const isVisible = (el) => {
-          if (!el) return false;
-          const rect = el.getBoundingClientRect();
-          if (rect.width <= 0 || rect.height <= 0) return false;
-          const style = window.getComputedStyle(el);
-          return !!style && style.display !== 'none' && style.visibility !== 'hidden';
-        };
-
         const clickBestOption = (wantedTexts) => {
           const wanted = (wantedTexts || []).map(norm).filter(Boolean);
           const optionSel = [
@@ -220,7 +236,27 @@ class AutofillEngine {
           if (!pick) return false;
 
           const clickable = pick.closest('mat-option, [role="option"], li, button, .v-list-item') || pick;
-          clickable.click();
+          clickElement(clickable);
+          return true;
+        };
+
+        const openDropdownNearLabel = async (labelNode) => {
+          const block = labelNode?.closest('div, td, section, form') || labelNode?.parentElement;
+          if (!block) return false;
+          const triggerSel = [
+            '[role="combobox"]',
+            '.mat-mdc-select-trigger',
+            '.mat-select-trigger',
+            '.v-select',
+            '.v-field',
+            'input[aria-haspopup="listbox"]',
+            'select',
+            'input',
+          ].join(',');
+          const triggers = Array.from(block.querySelectorAll(triggerSel)).filter(isVisible);
+          if (!triggers.length) return false;
+          clickElement(triggers[0]);
+          await sleep(260);
           return true;
         };
 
@@ -228,14 +264,8 @@ class AutofillEngine {
           const labelNode = findLabelNode(input.labels['gender'] || ['Gender', 'เพศ']);
           if (!labelNode) return false;
 
-          const field = nearestFieldFromLabel(labelNode, true);
-          if (!field) return false;
-
-          const openTarget = field.closest('[role="combobox"], .mat-select, .v-select, div, input') || field;
-          openTarget.click();
-          openTarget.dispatchEvent(new Event('mousedown', { bubbles: true }));
-          openTarget.dispatchEvent(new Event('click', { bubbles: true }));
-          await sleep(220);
+          const opened = await openDropdownNearLabel(labelNode);
+          if (!opened) return false;
 
           const target = norm(input.values['gender'] || '');
           const wantsFemale = target.includes('female') || target === 'f';
@@ -247,34 +277,30 @@ class AutofillEngine {
           const labelNode = findLabelNode(input.labels['nationality'] || ['Nationality', 'สัญชาติ']);
           if (!labelNode) return false;
 
-          const field = nearestFieldFromLabel(labelNode, true);
-          if (!field) return false;
-
-          const block = field.closest('div, td, section, form') || labelNode.closest('div, td, section, form') || labelNode.parentElement;
+          const block = labelNode.closest('div, td, section, form') || labelNode.parentElement;
           if (!block) return false;
 
           // Step 1: click search icon/button near nationality field
           let searchBtn = block.querySelector('button[aria-label*="search" i], [role="button"][aria-label*="search" i]');
           if (!searchBtn) {
-            const iconNodes = Array.from(block.querySelectorAll('button, [role="button"], .mat-icon, .material-icons, i, span'));
+            const iconNodes = Array.from(block.querySelectorAll('button, [role="button"], .mat-icon, .material-icons, i, span')).filter(isVisible);
             searchBtn = iconNodes.find(el => norm(el.textContent || el.innerText) === 'search') || null;
           }
 
           if (searchBtn) {
-            (searchBtn.closest('button, [role="button"], .mat-icon-button') || searchBtn).click();
-            await sleep(220);
+            clickElement(searchBtn.closest('button, [role="button"], .mat-icon-button') || searchBtn);
+            await sleep(260);
           } else {
-            // fallback: open combobox directly
-            (field.closest('[role="combobox"], .mat-select, .v-select, div') || field).click();
-            await sleep(220);
+            const opened = await openDropdownNearLabel(labelNode);
+            if (!opened) return false;
           }
 
-          // Step 2: if popup has search input, type keyword then choose first best option
+          // Step 2: if popup has search input, type keyword then choose best option
           const n = norm(input.values['nationality'] || '');
           const query = n.includes('chinese') ? 'china' : (n || '');
 
           const popupInput = Array.from(document.querySelectorAll(
-            'input[placeholder*="search" i], input[aria-label*="search" i], .mat-dialog-container input, .v-overlay-container input'
+            'input[placeholder*="search" i], input[aria-label*="search" i], .mat-dialog-container input, .v-overlay-container input, [role="dialog"] input'
           )).find(isVisible);
 
           if (popupInput && query) {
@@ -282,7 +308,7 @@ class AutofillEngine {
             popupInput.value = query;
             popupInput.dispatchEvent(new Event('input', { bubbles: true }));
             popupInput.dispatchEvent(new Event('change', { bubbles: true }));
-            await sleep(220);
+            await sleep(260);
           }
 
           const wants = [];
@@ -365,10 +391,20 @@ class AutofillEngine {
         }
 
         // TM30 custom widgets: force-click selection after generic fill.
-        const gOk = await fillGenderByClick();
+        let gOk = false;
+        try {
+          gOk = await fillGenderByClick();
+        } catch (e) {
+          gOk = false;
+        }
         out.push({ key: 'gender', ok: !!gOk, note: gOk ? 'gender_click_select' : 'gender_click_failed' });
 
-        const nOk = await pickNationalityViaSearch();
+        let nOk = false;
+        try {
+          nOk = await pickNationalityViaSearch();
+        } catch (e) {
+          nOk = false;
+        }
         out.push({ key: 'nationality', ok: !!nOk, note: nOk ? 'nationality_search_select' : 'nationality_search_failed' });
 
         return out;
