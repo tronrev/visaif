@@ -17,17 +17,68 @@ class Tm30FieldMapping {
     };
   }
 
-  /// JS selectors by key.
+  /// Best-effort CSS selector candidates (fast path).
   static const selectors = <String, List<String>>{
-    'passportNo': ['input[name="passportNo"]', '#passportNo'],
-    'firstName': ['input[name="firstName"]', '#firstName'],
-    'middleName': ['input[name="middleName"]', '#middleName'],
-    'lastName': ['input[name="lastName"]', '#lastName'],
+    'passportNo': [
+      'input[name="passportNo"]',
+      '#passportNo',
+      'input[placeholder*="Passport" i]',
+      'input[aria-label*="Passport" i]',
+    ],
+    'firstName': [
+      'input[name="firstName"]',
+      '#firstName',
+      'input[placeholder*="First" i]',
+      'input[aria-label*="First" i]',
+    ],
+    'middleName': [
+      'input[name="middleName"]',
+      '#middleName',
+      'input[placeholder*="Middle" i]',
+      'input[aria-label*="Middle" i]',
+    ],
+    'lastName': [
+      'input[name="lastName"]',
+      '#lastName',
+      'input[placeholder*="Last" i]',
+      'input[aria-label*="Last" i]',
+    ],
     'dobDay': ['input[name="birthDay"]', '#birthDay'],
     'dobMonth': ['input[name="birthMonth"]', '#birthMonth'],
     'dobYear': ['input[name="birthYear"]', '#birthYear'],
-    'nationality': ['select[name="nationality"]', '#nationality'],
-    'gender': ['select[name="gender"]', '#gender'],
-    'phone': ['input[name="phone"]', '#phone'],
+    'nationality': [
+      'select[name="nationality"]',
+      '#nationality',
+      'input[placeholder*="Nationality" i]',
+      'input[aria-label*="Nationality" i]',
+      '[role="combobox"][aria-label*="Nationality" i]',
+    ],
+    'gender': [
+      'select[name="gender"]',
+      '#gender',
+      'input[placeholder*="Gender" i]',
+      '[role="combobox"][aria-label*="Gender" i]',
+    ],
+    'phone': [
+      'input[name="phone"]',
+      '#phone',
+      'input[type="tel"]',
+      'input[placeholder*="Phone" i]',
+      'input[aria-label*="Phone" i]',
+    ],
+  };
+
+  /// Label text hints for fallback resolver (Thai + English).
+  static const labelHints = <String, List<String>>{
+    'passportNo': ['Passport No.', 'เลขหนังสือเดินทาง'],
+    'firstName': ['First Name', 'ชื่อ'],
+    'middleName': ['Middle Name', 'ชื่อกลาง'],
+    'lastName': ['Last Name', 'นามสกุล'],
+    'dobDay': ['Birth Date', 'วัน เดือน ปีเกิด'],
+    'dobMonth': ['Birth Date', 'วัน เดือน ปีเกิด'],
+    'dobYear': ['Birth Date', 'วัน เดือน ปีเกิด'],
+    'nationality': ['Nationality', 'สัญชาติ'],
+    'gender': ['Gender', 'เพศ'],
+    'phone': ['Phone No.', 'เบอร์โทรศัพท์'],
   };
 }
