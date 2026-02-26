@@ -39,6 +39,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
   bool _autofillDebug = false;
   bool _canGoBack = false;
   bool _canGoForward = false;
+  bool _launcherReady = false;
 
   @override
   void initState() {
@@ -52,23 +53,30 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
     final savedCountry = prefs.getString(_prefCountry);
     final savedSite = prefs.getString(_prefSite);
 
-    if (!mounted) return;
+    var country = _selectedCountry;
+    var site = _selectedSiteUrl;
+
     if (savedCountry != null && _countrySites.containsKey(savedCountry)) {
+      country = savedCountry;
       final sites = _countrySites[savedCountry] ?? const <BookmarkSite>[];
       final validSite = sites.any((s) => s.url == savedSite);
-      setState(() {
-        _selectedCountry = savedCountry;
-        _selectedSiteUrl = validSite
-            ? savedSite
-            : sites.firstOrNull?.url;
-      });
+      site = validSite ? savedSite : sites.firstOrNull?.url;
+    }
 
+    if (!mounted) return;
+    setState(() {
+      _selectedCountry = country;
+      _selectedSiteUrl = site;
       if (_selectedSiteUrl != null) {
         _urlCtrl.text = _selectedSiteUrl!;
-        if (_controller != null) {
-          await _go();
-        }
+        _current = Uri.tryParse(_selectedSiteUrl!) ?? _current;
       }
+      _launcherReady = true;
+    });
+
+    // If webview already exists (hot reload / resumed state), navigate now.
+    if (_controller != null && _selectedSiteUrl != null) {
+      await _go();
     }
   }
 
@@ -192,71 +200,80 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
             ),
           ),
           Expanded(
-            child: InAppWebView(
-              initialSettings: InAppWebViewSettings(
-                javaScriptEnabled: true,
-                cacheEnabled: true,
-                incognito: false,
-                thirdPartyCookiesEnabled: true,
-              ),
-              initialUrlRequest: URLRequest(url: WebUri(_urlCtrl.text)),
-              onWebViewCreated: (c) async {
-                _controller = c;
-                c.addJavaScriptHandler(
-                  handlerName: 'visaifCredentialsSubmit',
-                  callback: (args) async {
-                    if (args.isEmpty || args.first is! Map) return;
-                    final m = args.first as Map;
-                    await _onCredentialSubmitted(
-                      username: (m['username'] ?? '').toString(),
-                      password: (m['password'] ?? '').toString(),
-                      url: (m['url'] ?? '').toString(),
-                    );
-                  },
-                );
-                c.addJavaScriptHandler(
-                  handlerName: 'visaifTdacPhoneSubmit',
-                  callback: (args) async {
-                    if (args.isEmpty || args.first is! Map) return;
-                    final m = args.first as Map;
-                    await _onTdacPhoneSubmitted(
-                      phone: (m['phone'] ?? '').toString(),
-                      url: (m['url'] ?? '').toString(),
-                    );
-                  },
-                );
+            child: !_launcherReady
+                ? const Center(child: CircularProgressIndicator())
+                : InAppWebView(
+                    initialSettings: InAppWebViewSettings(
+                      javaScriptEnabled: true,
+                      cacheEnabled: true,
+                      incognito: false,
+                      thirdPartyCookiesEnabled: true,
+                    ),
+                    initialUrlRequest: URLRequest(url: WebUri(_urlCtrl.text)),
+                    onWebViewCreated: (c) async {
+                      _controller = c;
+                      c.addJavaScriptHandler(
+                        handlerName: 'visaifCredentialsSubmit',
+                        callback: (args) async {
+                          if (args.isEmpty || args.first is! Map) return;
+                          final m = args.first as Map;
+                          await _onCredentialSubmitted(
+                            username: (m['username'] ?? '').toString(),
+                            password: (m['password'] ?? '').toString(),
+                            url: (m['url'] ?? '').toString(),
+                          );
+                        },
+                      );
+                      c.addJavaScriptHandler(
+                        handlerName: 'visaifTdacPhoneSubmit',
+                        callback: (args) async {
+                          if (args.isEmpty || args.first is! Map) return;
+                          final m = args.first as Map;
+                          await _onTdacPhoneSubmitted(
+                            phone: (m['phone'] ?? '').toString(),
+                            url: (m['url'] ?? '').toString(),
+                          );
+                        },
+                      );
 
-                // Restore cookies immediately so they are present when the
-                // WebView finishes loading (important after hot reload where
-                // the native WKWebView is torn down and recreated).
-                final id = ref.read(activeProfileIdProvider);
-                if (id != null && _current.host.isNotEmpty) {
-                  await _cookieStore.restoreFor(profileId: id, uri: _current);
-                }
-              },
-              onLoadStop: (c, uri) async {
-                if (uri != null) {
-                  _urlCtrl.text = uri.toString();
-                  final canBack = await c.canGoBack();
-                  final canForward = await c.canGoForward();
-                  setState(() {
-                    _current = uri;
-                    _canGoBack = canBack;
-                    _canGoForward = canForward;
-                  });
-                  if (activeId != null) {
-                    await _cookieStore.saveFor(profileId: activeId, uri: uri);
-                  }
-                  await _injectCredentialSubmitHook(c);
-                  await _injectTdacPhoneSubmitHook(c, uri);
-                  await _autofillLoginIfSaved(c, uri);
-                }
-              },
-            ),
+                      final id = ref.read(activeProfileIdProvider);
+                      if (id != null && _current.host.isNotEmpty) {
+                        await _cookieStore.restoreFor(profileId: id, uri: _current);
+                      }
+                    },
+                    onLoadStop: (c, uri) async {
+                      if (uri != null) {
+                        _urlCtrl.text = uri.toString();
+                        final canBack = await c.canGoBack();
+                        final canForward = await c.canGoForward();
+                        setState(() {
+                          _current = uri;
+                          _canGoBack = canBack;
+                          _canGoForward = canForward;
+                        });
+                        if (activeId != null) {
+                          await _cookieStore.saveFor(profileId: activeId, uri: uri);
+                        }
+                        await _injectCredentialSubmitHook(c);
+                        await _injectTdacPhoneSubmitHook(c, uri);
+                        await _autofillLoginIfSaved(c, uri);
+                      }
+                    },
+                  ),
           ),
         ],
       ),
     );
+  }
+
+  String _countryLabel(String country) {
+    const flags = {
+      'Thailand': '🇹🇭',
+      'Singapore': '🇸🇬',
+      'Malaysia': '🇲🇾',
+    };
+    final f = flags[country] ?? '🌍';
+    return '$f $country';
   }
 
   Widget _buildFavoritesBar() {
@@ -282,7 +299,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
               ),
               items: [
                 for (final c in _countrySites.keys)
-                  DropdownMenuItem(value: c, child: Text(c)),
+                  DropdownMenuItem(value: c, child: Text(_countryLabel(c))),
               ],
               onChanged: (v) {
                 if (v == null) return;
