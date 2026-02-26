@@ -11,11 +11,12 @@ class AutofillEngine {
     required InAppWebViewController controller,
     required Uri uri,
     required PassportProfile profile,
+    bool debug = false,
   }) async {
     final site = PageDetector.detect(uri);
     switch (site) {
       case SupportedSite.tm30:
-        return _fillTm30(controller, profile);
+        return _fillTm30(controller, profile, debug: debug);
       case SupportedSite.tdac:
       case SupportedSite.genericVisa:
       case SupportedSite.unknown:
@@ -25,8 +26,9 @@ class AutofillEngine {
 
   Future<FillRunResult> _fillTm30(
     InAppWebViewController controller,
-    PassportProfile profile,
-  ) async {
+    PassportProfile profile, {
+    bool debug = false,
+  }) async {
     final values = Tm30FieldMapping.values(profile);
     const selectors = Tm30FieldMapping.selectors;
     const labelHints = Tm30FieldMapping.labelHints;
@@ -35,12 +37,19 @@ class AutofillEngine {
       'values': values,
       'selectors': selectors,
       'labels': labelHints,
+      'debug': debug,
     });
 
     final js = '''
       (async () => {
         const input = $payload;
         const out = [];
+        let debugSeq = 0;
+        const dbg = (msg) => {
+          if (!input.debug) return;
+          debugSeq += 1;
+          out.push({ key: `_debug:\${debugSeq}`, ok: true, note: msg });
+        };
 
         const norm = (s) => (s || '').toString().replace(/\\s+/g, ' ').trim().toLowerCase();
 
@@ -242,7 +251,10 @@ class AutofillEngine {
 
         const openDropdownNearLabel = async (labelNode) => {
           const block = labelNode?.closest('div, td, section, form') || labelNode?.parentElement;
-          if (!block) return false;
+          if (!block) {
+            dbg('openDropdownNearLabel: no block');
+            return false;
+          }
           const triggerSel = [
             '[role="combobox"]',
             '.mat-mdc-select-trigger',
@@ -254,6 +266,7 @@ class AutofillEngine {
             'input',
           ].join(',');
           const triggers = Array.from(block.querySelectorAll(triggerSel)).filter(isVisible);
+          dbg(`openDropdownNearLabel: triggers=\${triggers.length}`);
           if (!triggers.length) return false;
           clickElement(triggers[0]);
           await sleep(260);
@@ -262,19 +275,23 @@ class AutofillEngine {
 
         const fillGenderByClick = async () => {
           const labelNode = findLabelNode(input.labels['gender'] || ['Gender', 'เพศ']);
+          dbg(`gender: labelFound=\${!!labelNode}`);
           if (!labelNode) return false;
 
           const opened = await openDropdownNearLabel(labelNode);
+          dbg(`gender: dropdownOpened=\${opened}`);
           if (!opened) return false;
 
           const target = norm(input.values['gender'] || '');
           const wantsFemale = target.includes('female') || target === 'f';
           const ok = clickBestOption(wantsFemale ? ['female', 'หญิง'] : ['male', 'ชาย']);
+          dbg(`gender: optionPicked=\${ok}`);
           return !!ok;
         };
 
         const pickNationalityViaSearch = async () => {
           const labelNode = findLabelNode(input.labels['nationality'] || ['Nationality', 'สัญชาติ']);
+          dbg(`nationality: labelFound=\${!!labelNode}`);
           if (!labelNode) return false;
 
           const block = labelNode.closest('div, td, section, form') || labelNode.parentElement;
@@ -288,10 +305,13 @@ class AutofillEngine {
           }
 
           if (searchBtn) {
+            dbg('nationality: searchButtonFound=true');
             clickElement(searchBtn.closest('button, [role="button"], .mat-icon-button') || searchBtn);
             await sleep(260);
           } else {
+            dbg('nationality: searchButtonFound=false');
             const opened = await openDropdownNearLabel(labelNode);
+            dbg(`nationality: dropdownOpened=\${opened}`);
             if (!opened) return false;
           }
 
@@ -302,6 +322,7 @@ class AutofillEngine {
           const popupInput = Array.from(document.querySelectorAll(
             'input[placeholder*="search" i], input[aria-label*="search" i], .mat-dialog-container input, .v-overlay-container input, [role="dialog"] input'
           )).find(isVisible);
+          dbg(`nationality: popupSearchInput=\${!!popupInput}`);
 
           if (popupInput && query) {
             popupInput.focus();
@@ -315,7 +336,9 @@ class AutofillEngine {
           if (n) wants.push(n);
           if (n.includes('chinese')) wants.push('china', "people's republic of china", 'chn', 'จีน');
 
-          return clickBestOption(wants);
+          const ok = clickBestOption(wants);
+          dbg(`nationality: optionPicked=\${ok}`);
+          return ok;
         };
 
         // TM30 Birth Date has 3 fields side-by-side with one label.

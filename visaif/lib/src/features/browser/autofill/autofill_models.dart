@@ -12,6 +12,11 @@ class FillRunResult {
   final String siteId;
   final List<FillFieldResult> results;
 
-  int get successCount => results.where((r) => r.ok).length;
-  int get failCount => results.where((r) => !r.ok).length;
+  Iterable<FillFieldResult> get dataResults =>
+      results.where((r) => !r.key.startsWith('_debug'));
+  Iterable<FillFieldResult> get debugResults =>
+      results.where((r) => r.key.startsWith('_debug'));
+
+  int get successCount => dataResults.where((r) => r.ok).length;
+  int get failCount => dataResults.where((r) => !r.ok).length;
 }

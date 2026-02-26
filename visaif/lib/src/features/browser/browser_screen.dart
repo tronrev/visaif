@@ -24,6 +24,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
   final _ocr = PassportOcrService();
   Uri _current = Uri.parse('https://tm30.immigration.go.th/tm30/');
   String _status = 'Ready';
+  bool _autofillDebug = false;
   bool _canGoBack = false;
   bool _canGoForward = false;
 
@@ -112,10 +113,28 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
             dense: true,
             title: Text(active?.displayName ?? 'No active profile'),
             subtitle: Text(_status),
-            trailing: ElevatedButton.icon(
-              onPressed: active == null ? null : () => _autoFill(active),
-              icon: const Icon(Icons.auto_fix_high),
-              label: const Text('Autofill'),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Tooltip(
+                  message: 'Autofill debug',
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text('Debug'),
+                      Switch(
+                        value: _autofillDebug,
+                        onChanged: (v) => setState(() => _autofillDebug = v),
+                      ),
+                    ],
+                  ),
+                ),
+                ElevatedButton.icon(
+                  onPressed: active == null ? null : () => _autoFill(active),
+                  icon: const Icon(Icons.auto_fix_high),
+                  label: const Text('Autofill'),
+                ),
+              ],
             ),
           ),
           Expanded(
@@ -173,6 +192,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
       controller: c,
       uri: _current,
       profile: profile,
+      debug: _autofillDebug,
     );
     setState(() => _status =
         'Autofill ${result.siteId}: ${result.successCount} ok, ${result.failCount} failed');
@@ -185,6 +205,31 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
         ),
       ),
     );
+
+    if (_autofillDebug && result.debugResults.isNotEmpty) {
+      final debugText = result.debugResults
+          .map((e) => e.note ?? '')
+          .where((e) => e.isNotEmpty)
+          .join('\n');
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Autofill Debug Log'),
+          content: SizedBox(
+            width: 640,
+            child: SingleChildScrollView(
+              child: SelectableText(debugText.isEmpty ? 'No debug log.' : debugText),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      );
+    }
   }
 
   Future<void> _createProfile() async {
