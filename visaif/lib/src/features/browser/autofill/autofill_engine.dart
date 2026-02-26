@@ -436,7 +436,10 @@ class AutofillEngine {
 
     dynamic raw;
     try {
-      final asyncRes = await controller.callAsyncJavaScript(functionBody: js);
+      // callAsyncJavaScript expects a function body, so explicitly return the async IIFE result.
+      final asyncRes = await controller.callAsyncJavaScript(
+        functionBody: 'return $js;',
+      );
       raw = asyncRes?.value;
     } catch (_) {
       raw = await controller.evaluateJavascript(source: js);
