@@ -15,12 +15,11 @@ class BrowserScreen extends ConsumerStatefulWidget {
 
 class _BrowserScreenState extends ConsumerState<BrowserScreen> {
   final _urlCtrl = TextEditingController(
-    text: 'https://tm30.immigration.go.th/tm30/#/external/ifa/add',
+    text: 'https://tm30.immigration.go.th/tm30/',
   );
   InAppWebViewController? _controller;
   final _cookieStore = ProfileCookieStore();
-  Uri _current =
-      Uri.parse('https://tm30.immigration.go.th/tm30/#/external/ifa/add');
+  Uri _current = Uri.parse('https://tm30.immigration.go.th/tm30/');
   String _status = 'Ready';
   bool _canGoBack = false;
   bool _canGoForward = false;

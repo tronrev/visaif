@@ -33,5 +33,5 @@ class PassportProfile {
   final String? phone;
   final String? email;
 
-  String get displayName => '$nickname ($passportNo)';
+  String get displayName => '$givenName ($passportNo)';
 }
