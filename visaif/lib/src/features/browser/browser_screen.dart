@@ -19,7 +19,8 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
   );
   InAppWebViewController? _controller;
   final _cookieStore = ProfileCookieStore();
-  Uri _current = Uri.parse('https://tm30.immigration.go.th/tm30/#/external/ifa/add');
+  Uri _current =
+      Uri.parse('https://tm30.immigration.go.th/tm30/#/external/ifa/add');
   String _status = 'Ready';
   bool _canGoBack = false;
   bool _canGoForward = false;
@@ -45,7 +46,8 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                 ),
                 IconButton(
                   tooltip: 'Forward',
-                  onPressed: _canGoForward ? () => _controller?.goForward() : null,
+                  onPressed:
+                      _canGoForward ? () => _controller?.goForward() : null,
                   icon: const Icon(Icons.arrow_forward),
                 ),
                 IconButton(
@@ -68,7 +70,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                 SizedBox(
                   width: 210,
                   child: DropdownButtonFormField<String>(
-                    initialValue: activeId,
+                    value: activeId,
                     isExpanded: true,
                     decoration: const InputDecoration(
                       border: OutlineInputBorder(),
@@ -88,7 +90,8 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                     onChanged: (id) async {
                       if (id == null) return;
                       ref.read(activeProfileIdProvider.notifier).state = id;
-                      await _cookieStore.restoreFor(profileId: id, uri: _current);
+                      await _cookieStore.restoreFor(
+                          profileId: id, uri: _current);
                       await _controller?.reload();
                       setState(() => _status = 'Switched profile');
                     },
@@ -100,7 +103,6 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                   onPressed: _createProfile,
                   icon: const Icon(Icons.person_add_alt_1),
                 ),
-                ElevatedButton(onPressed: _go, child: const Text('Go')),
               ],
             ),
           ),
@@ -155,7 +157,8 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
       await _cookieStore.restoreFor(profileId: activeId, uri: uri);
     }
 
-    await _controller?.loadUrl(urlRequest: URLRequest(url: WebUri(uri.toString())));
+    await _controller?.loadUrl(
+        urlRequest: URLRequest(url: WebUri(uri.toString())));
     setState(() => _current = uri);
   }
 
@@ -197,20 +200,32 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              TextField(controller: nicknameCtrl, decoration: const InputDecoration(labelText: 'Nickname')),
-              TextField(controller: passportCtrl, decoration: const InputDecoration(labelText: 'Passport No.')),
-              TextField(controller: givenCtrl, decoration: const InputDecoration(labelText: 'First Name')),
-              TextField(controller: surnameCtrl, decoration: const InputDecoration(labelText: 'Last Name')),
+              TextField(
+                  controller: nicknameCtrl,
+                  decoration: const InputDecoration(labelText: 'Nickname')),
+              TextField(
+                  controller: passportCtrl,
+                  decoration: const InputDecoration(labelText: 'Passport No.')),
+              TextField(
+                  controller: givenCtrl,
+                  decoration: const InputDecoration(labelText: 'First Name')),
+              TextField(
+                  controller: surnameCtrl,
+                  decoration: const InputDecoration(labelText: 'Last Name')),
             ],
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel')),
           ElevatedButton(
             onPressed: () {
               final p = PassportProfile(
                 id: '',
-                nickname: nicknameCtrl.text.trim().isEmpty ? 'New Profile' : nicknameCtrl.text.trim(),
+                nickname: nicknameCtrl.text.trim().isEmpty
+                    ? 'New Profile'
+                    : nicknameCtrl.text.trim(),
                 passportNo: passportCtrl.text.trim(),
                 issuingCountry: 'CHN',
                 nationality: 'CHINESE',
