@@ -250,26 +250,71 @@ class AutofillEngine {
         };
 
         const openDropdownNearLabel = async (labelNode) => {
-          const block = labelNode?.closest('div, td, section, form') || labelNode?.parentElement;
-          if (!block) {
-            dbg('openDropdownNearLabel: no block');
+          if (!labelNode) {
+            dbg('openDropdownNearLabel: no label');
             return false;
           }
+
           const triggerSel = [
             '[role="combobox"]',
+            '[aria-haspopup="listbox"]',
             '.mat-mdc-select-trigger',
             '.mat-select-trigger',
             '.v-select',
             '.v-field',
-            'input[aria-haspopup="listbox"]',
+            '.v-input',
+            '.v-input__slot',
+            '.v-field__input',
             'select',
             'input',
+            '.mdi-menu-down',
+            '.fa-caret-down',
           ].join(',');
-          const triggers = Array.from(block.querySelectorAll(triggerSel)).filter(isVisible);
+
+          const levels = [
+            labelNode.parentElement,
+            labelNode.closest('div'),
+            labelNode.closest('td, section, form'),
+            labelNode.closest('tr, .row, .col, .container, body'),
+          ].filter(Boolean);
+
+          let triggers = [];
+          for (const lv of levels) {
+            const found = Array.from(lv.querySelectorAll(triggerSel)).filter(isVisible);
+            if (found.length) {
+              triggers = found;
+              break;
+            }
+          }
+
+          // geometric fallback: find nearest likely trigger in whole page
+          if (!triggers.length) {
+            const all = Array.from(document.querySelectorAll(triggerSel)).filter(isVisible);
+            const lr = labelNode.getBoundingClientRect();
+            const scored = all.map(el => {
+              const r = el.getBoundingClientRect();
+              const dx = Math.abs((r.left + r.width / 2) - (lr.left + lr.width / 2));
+              const dy = Math.abs((r.top + r.height / 2) - (lr.top + lr.height / 2));
+              return { el, score: dx + dy * 1.5 };
+            }).sort((a, b) => a.score - b.score);
+            triggers = scored.slice(0, 5).map(s => s.el);
+          }
+
           dbg(`openDropdownNearLabel: triggers=\${triggers.length}`);
           if (!triggers.length) return false;
-          clickElement(triggers[0]);
-          await sleep(260);
+
+          // prefer non-input wrappers first for custom select components
+          triggers.sort((a, b) => {
+            const at = (a.tagName || '').toLowerCase();
+            const bt = (b.tagName || '').toLowerCase();
+            const as = at === 'input' ? 1 : 0;
+            const bs = bt === 'input' ? 1 : 0;
+            return as - bs;
+          });
+
+          const target = triggers[0];
+          clickElement(target);
+          await sleep(320);
           return true;
         };
 
@@ -294,20 +339,31 @@ class AutofillEngine {
           dbg(`nationality: labelFound=\${!!labelNode}`);
           if (!labelNode) return false;
 
-          const block = labelNode.closest('div, td, section, form') || labelNode.parentElement;
-          if (!block) return false;
+          const blocks = [
+            labelNode.parentElement,
+            labelNode.closest('div'),
+            labelNode.closest('td, section, form'),
+            labelNode.closest('tr, .row, .col, .container, body'),
+          ].filter(Boolean);
 
           // Step 1: click search icon/button near nationality field
-          let searchBtn = block.querySelector('button[aria-label*="search" i], [role="button"][aria-label*="search" i]');
-          if (!searchBtn) {
-            const iconNodes = Array.from(block.querySelectorAll('button, [role="button"], .mat-icon, .material-icons, i, span')).filter(isVisible);
-            searchBtn = iconNodes.find(el => norm(el.textContent || el.innerText) === 'search') || null;
+          let searchBtn = null;
+          for (const block of blocks) {
+            searchBtn = block.querySelector('button[aria-label*="search" i], [role="button"][aria-label*="search" i], .mat-icon-button, .v-input__prepend-inner, .v-field__prepend-inner');
+            if (searchBtn && isVisible(searchBtn)) break;
+
+            const iconNodes = Array.from(block.querySelectorAll('button, [role="button"], .mat-icon, .material-icons, i, span, img')).filter(isVisible);
+            searchBtn = iconNodes.find(el => {
+              const t = norm(el.textContent || el.innerText || el.getAttribute?.('alt') || '');
+              return t === 'search' || t.includes('ค้นหา');
+            }) || null;
+            if (searchBtn) break;
           }
 
           if (searchBtn) {
             dbg('nationality: searchButtonFound=true');
-            clickElement(searchBtn.closest('button, [role="button"], .mat-icon-button') || searchBtn);
-            await sleep(260);
+            clickElement(searchBtn.closest('button, [role="button"], .mat-icon-button, .v-input__prepend-inner, .v-field__prepend-inner') || searchBtn);
+            await sleep(320);
           } else {
             dbg('nationality: searchButtonFound=false');
             const opened = await openDropdownNearLabel(labelNode);
