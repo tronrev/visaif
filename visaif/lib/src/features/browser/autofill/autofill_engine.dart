@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:visaif/src/features/browser/autofill/autofill_models.dart';
+import 'package:visaif/src/features/browser/autofill/mappings/tdac_mapping.dart';
 import 'package:visaif/src/features/browser/autofill/mappings/tm30_mapping.dart';
 import 'package:visaif/src/features/browser/autofill/page_detector.dart';
 import 'package:visaif/src/features/profiles/profile.dart';
@@ -18,10 +19,192 @@ class AutofillEngine {
       case SupportedSite.tm30:
         return _fillTm30(controller, profile, debug: debug);
       case SupportedSite.tdac:
+        return _fillTdac(controller, profile, debug: debug);
       case SupportedSite.genericVisa:
       case SupportedSite.unknown:
         return FillRunResult(siteId: site.name, results: []);
     }
+  }
+
+  Future<FillRunResult> _fillTdac(
+    InAppWebViewController controller,
+    PassportProfile profile, {
+    bool debug = false,
+  }) async {
+    final values = TdacFieldMapping.values(profile);
+    const selectors = TdacFieldMapping.selectors;
+    const labels = TdacFieldMapping.labels;
+
+    final payload = jsonEncode({
+      'values': values,
+      'selectors': selectors,
+      'labels': labels,
+      'debug': debug,
+    });
+
+    final js = '''
+      (async () => {
+        const input = $payload;
+        const out = [];
+        let i = 0;
+        const dbg = (msg) => {
+          if (!input.debug) return;
+          i += 1;
+          out.push({ key: `_debug:\${i}`, ok: true, note: msg });
+        };
+
+        const norm = (s) => (s || '').toString().replace(/\\s+/g, ' ').trim().toLowerCase();
+        const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+        const pause = async (a=140,b=360) => await sleep(Math.floor(a + Math.random() * (b-a+1)));
+
+        const isVisible = (el) => {
+          if (!el) return false;
+          const r = el.getBoundingClientRect();
+          if (r.width <= 0 || r.height <= 0) return false;
+          const st = window.getComputedStyle(el);
+          return !!st && st.display !== 'none' && st.visibility !== 'hidden';
+        };
+
+        const inputSel = 'input,textarea,select,[role="combobox"],[role="textbox"]';
+
+        const findByLabel = (key) => {
+          const hints = (input.labels[key] || []).map(norm);
+          if (!hints.length) return null;
+          const labels = Array.from(document.querySelectorAll('label,span,div')).filter(isVisible);
+          for (const l of labels) {
+            const t = norm(l.textContent || l.innerText);
+            if (!t || t.length > 120) continue;
+            if (!hints.some(h => t.includes(h))) continue;
+            const box = l.closest('div,td,section,form') || l.parentElement;
+            if (!box) continue;
+            const f = Array.from(box.querySelectorAll(inputSel)).find(isVisible);
+            if (f) return f;
+          }
+          return null;
+        };
+
+        const findField = (key) => {
+          const cands = input.selectors[key] || [];
+          for (const s of cands) {
+            try {
+              const el = document.querySelector(s);
+              if (isVisible(el)) return el;
+            } catch(_) {}
+          }
+          return findByLabel(key);
+        };
+
+        const typeSlow = async (el, val) => {
+          const v = (val || '').toString();
+          el.focus();
+          el.value = '';
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          await pause(60, 120);
+          for (const ch of v) {
+            el.value = (el.value || '') + ch;
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            await pause(20, 70);
+          }
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+          return norm(el.value) === norm(v);
+        };
+
+        const click = (el) => {
+          if (!el) return;
+          try { el.scrollIntoView({ block: 'center' }); } catch(_) {}
+          ['pointerdown','mousedown','mouseup','click'].forEach(t => {
+            try { el.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window })); } catch(_) {}
+          });
+          try { el.click(); } catch(_) {}
+        };
+
+        for (const key of Object.keys(input.values)) {
+          if (key === 'gender') continue;
+          const val = input.values[key] ?? '';
+          if (!val) continue;
+          const f = findField(key);
+          if (!f) {
+            out.push({ key, ok: false, note: 'not_found' });
+            continue;
+          }
+
+          const tag = (f.tagName || '').toLowerCase();
+          let ok = false;
+          if (tag === 'select') {
+            const opts = Array.from(f.options || []);
+            const wanted = norm(val);
+            const m = opts.find(o => norm(o.textContent).includes(wanted) || norm(o.value) === wanted);
+            if (m) f.value = m.value;
+            f.dispatchEvent(new Event('change', { bubbles: true }));
+            ok = true;
+          } else {
+            ok = await typeSlow(f, val);
+          }
+          out.push({ key, ok, note: 'filled' });
+          await pause(150, 340);
+        }
+
+        // gender radio by text
+        const g = norm(input.values['gender'] || '');
+        if (g) {
+          const female = g.includes('female') || g === 'f';
+          const wanted = female ? ['female'] : ['male'];
+          const radios = Array.from(document.querySelectorAll('label,span,div,button')).filter(isVisible);
+          let clicked = false;
+          for (const el of radios) {
+            const t = norm(el.textContent || el.innerText);
+            if (!t || t.length > 40) continue;
+            if (wanted.some(w => t.includes(w))) {
+              click(el);
+              clicked = true;
+              break;
+            }
+          }
+          out.push({ key: 'gender', ok: clicked, note: clicked ? 'radio_click' : 'radio_not_found' });
+        }
+
+        return out;
+      })();
+    ''';
+
+    dynamic raw;
+    try {
+      final asyncRes = await controller.callAsyncJavaScript(functionBody: 'return $js;');
+      raw = asyncRes?.value;
+    } catch (_) {
+      raw = await controller.evaluateJavascript(source: js);
+    }
+
+    List<dynamic> rows;
+    if (raw is List) {
+      rows = raw;
+    } else if (raw is String && raw.trim().startsWith('[')) {
+      rows = (jsonDecode(raw) as List<dynamic>);
+    } else {
+      rows = [];
+    }
+
+    final byKey = <String, FillFieldResult>{};
+    for (final e in rows) {
+      if (e is! Map) continue;
+      final key = (e['key'] ?? '').toString();
+      if (key.isEmpty) continue;
+      byKey[key] = FillFieldResult(
+        key: key,
+        ok: e['ok'] == true,
+        note: e['note']?.toString(),
+      );
+    }
+
+    if (debug && byKey.values.where((r) => r.key.startsWith('_debug')).isEmpty) {
+      byKey['_debug:fallback'] = FillFieldResult(
+        key: '_debug:fallback',
+        ok: true,
+        note: 'No JS debug rows. rawType=${raw.runtimeType}, rows=${rows.length}',
+      );
+    }
+
+    return FillRunResult(siteId: 'tdac', results: byKey.values.toList());
   }
 
   Future<FillRunResult> _fillTm30(

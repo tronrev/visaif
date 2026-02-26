@@ -164,6 +164,17 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                     );
                   },
                 );
+                c.addJavaScriptHandler(
+                  handlerName: 'visaifTdacPhoneSubmit',
+                  callback: (args) async {
+                    if (args.isEmpty || args.first is! Map) return;
+                    final m = args.first as Map;
+                    await _onTdacPhoneSubmitted(
+                      phone: (m['phone'] ?? '').toString(),
+                      url: (m['url'] ?? '').toString(),
+                    );
+                  },
+                );
 
                 // Restore cookies immediately so they are present when the
                 // WebView finishes loading (important after hot reload where
@@ -187,6 +198,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                     await _cookieStore.saveFor(profileId: activeId, uri: uri);
                   }
                   await _injectCredentialSubmitHook(c);
+                  await _injectTdacPhoneSubmitHook(c, uri);
                   await _autofillLoginIfSaved(c, uri);
                 }
               },
@@ -268,6 +280,69 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
         ),
       );
     }
+  }
+
+  bool _looksLikeTdacArrival(Uri uri) {
+    final u = uri.toString().toLowerCase();
+    return u.contains('tdac.immigration.go.th') && u.contains('arrival-card');
+  }
+
+  Future<void> _injectTdacPhoneSubmitHook(
+    InAppWebViewController c,
+    Uri uri,
+  ) async {
+    if (!_looksLikeTdacArrival(uri)) return;
+
+    const js = '''
+      (() => {
+        if (window.__visaifTdacPhoneHookInstalled) return;
+        window.__visaifTdacPhoneHookInstalled = true;
+
+        const norm = (s) => (s || '').toString().trim();
+
+        const pickPhoneInput = () => {
+          const direct = document.querySelector(
+            'input[name*="phone" i], input[placeholder*="Phone" i], input[aria-label*="Phone" i], input[type="tel"]'
+          );
+          if (direct) return direct;
+
+          const nodes = Array.from(document.querySelectorAll('input'));
+          return nodes.find(i => {
+            const t = (i.placeholder || i.name || i.id || '').toLowerCase();
+            return t.includes('phone');
+          }) || null;
+        };
+
+        const emit = () => {
+          const p = pickPhoneInput();
+          const phone = norm(p?.value || '');
+          if (!phone) return;
+          try {
+            window.flutter_inappwebview.callHandler('visaifTdacPhoneSubmit', {
+              url: location.href,
+              phone,
+            });
+          } catch (_) {}
+        };
+
+        const forms = Array.from(document.querySelectorAll('form'));
+        for (const f of forms) {
+          f.addEventListener('submit', emit, { capture: true });
+        }
+
+        const btns = Array.from(document.querySelectorAll('button, [role="button"], a'));
+        for (const b of btns) {
+          const t = (b.textContent || b.innerText || '').toLowerCase();
+          if (t.includes('continue') || t.includes('next') || t.includes('submit')) {
+            b.addEventListener('click', () => setTimeout(emit, 10), { capture: true });
+          }
+        }
+      })();
+    ''';
+
+    try {
+      await c.evaluateJavascript(source: js);
+    } catch (_) {}
   }
 
   Future<void> _injectCredentialSubmitHook(InAppWebViewController c) async {
@@ -422,6 +497,25 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
 
     if (!mounted) return;
     setState(() => _status = 'Saved credentials for ${uri.host} in current profile');
+  }
+
+  Future<void> _onTdacPhoneSubmitted({
+    required String phone,
+    required String url,
+  }) async {
+    final profileId = ref.read(activeProfileIdProvider);
+    if (profileId == null) return;
+
+    final normalized = phone.trim();
+    if (normalized.isEmpty) return;
+
+    final uri = Uri.tryParse(url);
+    if (uri == null || !_looksLikeTdacArrival(uri)) return;
+
+    ref.read(profilesProvider.notifier).addPhoneNumber(profileId, normalized);
+
+    if (!mounted) return;
+    setState(() => _status = 'Saved TDAC phone to current profile');
   }
 
   Future<void> _createProfile() async {

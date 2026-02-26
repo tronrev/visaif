@@ -26,6 +26,11 @@ class ProfilesController extends StateNotifier<List<PassportProfile>> {
     state = _repo.list();
   }
 
+  void addPhoneNumber(String id, String phoneNumber) {
+    _repo.addPhoneNumber(id, phoneNumber);
+    state = _repo.list();
+  }
+
   void remove(String id) {
     _repo.delete(id);
     state = _repo.list();

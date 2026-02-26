@@ -13,6 +13,7 @@ class PassportProfile {
     this.issueDateIso,
     required this.expiryDateIso,
     this.phone,
+    this.phoneNumbers = const [],
     this.email,
   });
 
@@ -29,6 +30,7 @@ class PassportProfile {
   final String? issueDateIso;
   final String expiryDateIso;
   final String? phone;
+  final List<String> phoneNumbers;
   final String? email;
 
   String get displayName => '$passportNo • $givenName $surname';

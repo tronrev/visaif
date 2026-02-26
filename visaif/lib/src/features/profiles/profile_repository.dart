@@ -6,6 +6,7 @@ abstract class ProfileRepository {
   PassportProfile add(PassportProfile profile);
   void delete(String id);
   PassportProfile? getById(String id);
+  void addPhoneNumber(String id, String phoneNumber);
 }
 
 class InMemoryProfileRepository implements ProfileRepository {
@@ -25,6 +26,7 @@ class InMemoryProfileRepository implements ProfileRepository {
       issueDateIso: '2025-04-08',
       expiryDateIso: '2035-04-07',
       phone: null,
+      phoneNumbers: const [],
       email: null,
     ),
   ];
@@ -45,6 +47,7 @@ class InMemoryProfileRepository implements ProfileRepository {
       issueDateIso: profile.issueDateIso,
       expiryDateIso: profile.expiryDateIso,
       phone: profile.phone,
+      phoneNumbers: profile.phoneNumbers,
       email: profile.email,
     );
 
@@ -61,6 +64,39 @@ class InMemoryProfileRepository implements ProfileRepository {
       if (profile.id == id) return profile;
     }
     return null;
+  }
+
+  @override
+  void addPhoneNumber(String id, String phoneNumber) {
+    final normalized = phoneNumber.trim();
+    if (normalized.isEmpty) return;
+
+    final idx = _profiles.indexWhere((p) => p.id == id);
+    if (idx < 0) return;
+
+    final p = _profiles[idx];
+    final existing = p.phoneNumbers.map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+    if (existing.contains(normalized)) return;
+
+    final updated = PassportProfile(
+      id: p.id,
+      passportNo: p.passportNo,
+      issuingCountry: p.issuingCountry,
+      nationality: p.nationality,
+      givenName: p.givenName,
+      surname: p.surname,
+      middleName: p.middleName,
+      sex: p.sex,
+      dateOfBirthIso: p.dateOfBirthIso,
+      placeOfBirth: p.placeOfBirth,
+      issueDateIso: p.issueDateIso,
+      expiryDateIso: p.expiryDateIso,
+      phone: p.phone,
+      phoneNumbers: [...existing, normalized],
+      email: p.email,
+    );
+
+    _profiles[idx] = updated;
   }
 
   @override

@@ -1,0 +1,52 @@
+import 'package:visaif/src/features/profiles/profile.dart';
+
+class TdacFieldMapping {
+  static Map<String, String> values(PassportProfile p) {
+    final dob = p.dateOfBirthIso.split('-');
+    final y = dob.length == 3 ? dob[0] : '';
+    final m = dob.length == 3 ? dob[1] : '';
+    final d = dob.length == 3 ? dob[2] : '';
+    final phone = (p.phoneNumbers.isNotEmpty ? p.phoneNumbers.last : (p.phone ?? '')).trim();
+
+    return {
+      'familyName': p.surname,
+      'firstName': p.givenName,
+      'middleName': p.middleName ?? '',
+      'passportNo': p.passportNo,
+      'nationality': p.nationality,
+      'birthYear': y,
+      'birthMonth': m,
+      'birthDay': d,
+      'gender': p.sex,
+      'residenceCountry': p.nationality,
+      'phoneNo': phone,
+    };
+  }
+
+  static const selectors = <String, List<String>>{
+    'familyName': ['input[name*="family" i]', 'input[placeholder*="Family Name" i]'],
+    'firstName': ['input[name*="first" i]', 'input[placeholder*="First Name" i]'],
+    'middleName': ['input[name*="middle" i]', 'input[placeholder*="Middle Name" i]'],
+    'passportNo': ['input[name*="passport" i]', 'input[placeholder*="Passport" i]'],
+    'nationality': ['input[name*="national" i]', '[role="combobox"][aria-label*="national" i]'],
+    'birthYear': ['input[placeholder="yyyy"]', 'input[name*="year" i]'],
+    'birthMonth': ['input[placeholder="mm"]', 'input[name*="month" i]'],
+    'birthDay': ['input[placeholder="dd"]', 'input[name*="day" i]'],
+    'phoneNo': ['input[name*="phone" i]', 'input[placeholder*="Phone" i]'],
+    'residenceCountry': ['input[name*="country" i]', 'input[placeholder*="Country" i]'],
+  };
+
+  static const labels = <String, List<String>>{
+    'familyName': ['Family Name'],
+    'firstName': ['First Name'],
+    'middleName': ['Middle Name'],
+    'passportNo': ['Passport No.'],
+    'nationality': ['Nationality/Citizenship'],
+    'birthYear': ['Date of Birth'],
+    'birthMonth': ['Date of Birth'],
+    'birthDay': ['Date of Birth'],
+    'gender': ['Gender'],
+    'residenceCountry': ['Country/Territory of Residence'],
+    'phoneNo': ['Phone No.'],
+  };
+}
