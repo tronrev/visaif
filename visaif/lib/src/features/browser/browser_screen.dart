@@ -215,28 +215,37 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
       ),
     );
 
-    if (_autofillDebug && result.debugResults.isNotEmpty) {
+    if (_autofillDebug) {
       final debugText = result.debugResults
           .map((e) => e.note ?? '')
           .where((e) => e.isNotEmpty)
           .join('\n');
-      await showDialog<void>(
+      final text = debugText.isEmpty ? 'No debug log generated.' : debugText;
+
+      debugPrint('=== Visaif Autofill Debug Start ===');
+      for (final line in text.split('\n')) {
+        debugPrint(line);
+      }
+      debugPrint('=== Visaif Autofill Debug End ===');
+
+      await showModalBottomSheet<void>(
         context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Autofill Debug Log'),
-          content: SizedBox(
-            width: 640,
-            child: SingleChildScrollView(
-              child: SelectableText(
-                  debugText.isEmpty ? 'No debug log.' : debugText),
+        isScrollControlled: true,
+        builder: (context) => SafeArea(
+          child: SizedBox(
+            height: MediaQuery.of(context).size.height * 0.65,
+            child: Column(
+              children: [
+                const ListTile(title: Text('Autofill Debug Log')),
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(12),
+                    child: SelectableText(text),
+                  ),
+                ),
+              ],
             ),
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Close'),
-            ),
-          ],
         ),
       );
     }
