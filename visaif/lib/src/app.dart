@@ -10,8 +10,8 @@ class VisaifApp extends StatelessWidget {
   Widget build(BuildContext context) {
     final router = GoRouter(
       routes: [
-        GoRoute(path: '/', builder: (_, __) => const ProfilesScreen()),
-        GoRoute(path: '/browser', builder: (_, __) => const BrowserScreen()),
+        GoRoute(path: '/', builder: (_, __) => const BrowserScreen()),
+        GoRoute(path: '/profiles', builder: (_, __) => const ProfilesScreen()),
       ],
     );
 
