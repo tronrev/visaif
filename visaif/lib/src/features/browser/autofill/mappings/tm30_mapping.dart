@@ -3,14 +3,17 @@ import 'package:visaif/src/features/profiles/profile.dart';
 class Tm30FieldMapping {
   static Map<String, String> values(PassportProfile p) {
     final dob = p.dateOfBirthIso.split('-'); // yyyy-mm-dd
+    final y = dob.length == 3 ? dob[0] : '';
+    final m = dob.length == 3 ? dob[1] : '';
+    final d = dob.length == 3 ? dob[2] : '';
     return {
       'passportNo': p.passportNo,
       'firstName': p.givenName,
       'middleName': p.middleName ?? '',
       'lastName': p.surname,
-      'dobDay': dob[2],
-      'dobMonth': dob[1],
-      'dobYear': dob[0],
+      'dobDay': d,
+      'dobMonth': m,
+      'dobYear': y,
       'nationality': p.nationality,
       'gender': p.sex,
       'phone': p.phone ?? '',

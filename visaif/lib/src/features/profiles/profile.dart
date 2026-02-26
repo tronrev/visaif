@@ -1,7 +1,6 @@
 class PassportProfile {
   PassportProfile({
     required this.id,
-    required this.nickname,
     required this.passportNo,
     required this.issuingCountry,
     required this.nationality,
@@ -18,7 +17,6 @@ class PassportProfile {
   });
 
   final String id;
-  final String nickname;
   final String passportNo;
   final String issuingCountry;
   final String nationality;
@@ -33,5 +31,5 @@ class PassportProfile {
   final String? phone;
   final String? email;
 
-  String get displayName => '$givenName ($passportNo)';
+  String get displayName => '$passportNo • $givenName $surname';
 }

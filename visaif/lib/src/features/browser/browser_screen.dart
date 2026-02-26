@@ -1,8 +1,10 @@
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:visaif/src/features/browser/autofill/autofill_engine.dart';
 import 'package:visaif/src/features/browser/cookie_store.dart';
+import 'package:visaif/src/features/profiles/passport_ocr_service.dart';
 import 'package:visaif/src/features/profiles/profile.dart';
 import 'package:visaif/src/features/profiles/profile_providers.dart';
 
@@ -19,6 +21,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
   );
   InAppWebViewController? _controller;
   final _cookieStore = ProfileCookieStore();
+  final _ocr = PassportOcrService();
   Uri _current = Uri.parse('https://tm30.immigration.go.th/tm30/');
   String _status = 'Ready';
   bool _canGoBack = false;
@@ -69,7 +72,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                 SizedBox(
                   width: 210,
                   child: DropdownButtonFormField<String>(
-                    value: activeId,
+                    initialValue: activeId,
                     isExpanded: true,
                     decoration: const InputDecoration(
                       border: OutlineInputBorder(),
@@ -81,7 +84,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                         DropdownMenuItem<String>(
                           value: p.id,
                           child: Text(
-                            p.nickname,
+                            p.displayName,
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
@@ -185,76 +188,31 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
   }
 
   Future<void> _createProfile() async {
-    final nicknameCtrl = TextEditingController();
-    final passportCtrl = TextEditingController();
-    final givenCtrl = TextEditingController();
-    final surnameCtrl = TextEditingController();
-
-    final created = await showDialog<PassportProfile>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Create profile'),
-        content: SizedBox(
-          width: 460,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                  controller: nicknameCtrl,
-                  decoration: const InputDecoration(labelText: 'Nickname')),
-              TextField(
-                  controller: passportCtrl,
-                  decoration: const InputDecoration(labelText: 'Passport No.')),
-              TextField(
-                  controller: givenCtrl,
-                  decoration: const InputDecoration(labelText: 'First Name')),
-              TextField(
-                  controller: surnameCtrl,
-                  decoration: const InputDecoration(labelText: 'Last Name')),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel')),
-          ElevatedButton(
-            onPressed: () {
-              final p = PassportProfile(
-                id: '',
-                nickname: nicknameCtrl.text.trim().isEmpty
-                    ? 'New Profile'
-                    : nicknameCtrl.text.trim(),
-                passportNo: passportCtrl.text.trim(),
-                issuingCountry: 'CHN',
-                nationality: 'CHINESE',
-                givenName: givenCtrl.text.trim(),
-                surname: surnameCtrl.text.trim(),
-                middleName: null,
-                sex: 'Female',
-                dateOfBirthIso: '1961-07-16',
-                placeOfBirth: null,
-                issueDateIso: null,
-                expiryDateIso: '2035-04-07',
-                phone: null,
-                email: null,
-              );
-              Navigator.pop(context, p);
-            },
-            child: const Text('Create'),
-          ),
-        ],
-      ),
+    const typeGroup = XTypeGroup(
+      label: 'images',
+      extensions: ['jpg', 'jpeg', 'png', 'heic'],
     );
+    final file = await openFile(acceptedTypeGroups: [typeGroup]);
+    if (file == null) return;
 
-    if (created == null) return;
-    ref.read(profilesProvider.notifier).add(created);
+    setState(() => _status = 'Reading passport image...');
 
-    final updated = ref.read(profilesProvider);
-    final match = updated.lastOrNull;
-    if (match != null) {
-      ref.read(activeProfileIdProvider.notifier).state = match.id;
-      setState(() => _status = 'Created profile: ${match.nickname}');
+    try {
+      final parsed = await _ocr.parseImage(file.path);
+      ref.read(profilesProvider.notifier).add(parsed);
+
+      final updated = ref.read(profilesProvider);
+      final match = updated.lastOrNull;
+      if (match != null) {
+        ref.read(activeProfileIdProvider.notifier).state = match.id;
+      }
+      setState(() => _status = 'Created profile from passport image');
+    } catch (e) {
+      setState(() => _status = 'Profile creation failed');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not parse passport image: $e')),
+      );
     }
   }
 }

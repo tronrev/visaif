@@ -13,7 +13,6 @@ class InMemoryProfileRepository implements ProfileRepository {
   final List<PassportProfile> _profiles = [
     PassportProfile(
       id: 'seed-1',
-      nickname: 'Default Profile',
       passportNo: 'EP3061746',
       issuingCountry: 'CHN',
       nationality: 'CHINESE',
@@ -34,7 +33,6 @@ class InMemoryProfileRepository implements ProfileRepository {
   PassportProfile add(PassportProfile profile) {
     final created = PassportProfile(
       id: _uuid.v4(),
-      nickname: profile.nickname,
       passportNo: profile.passportNo,
       issuingCountry: profile.issuingCountry,
       nationality: profile.nationality,
