@@ -22,6 +22,25 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
   final _urlCtrl = TextEditingController(
     text: 'https://tm30.immigration.go.th/tm30/',
   );
+  final Map<String, List<BookmarkSite>> _countrySites = {
+    'Thailand': const [
+      BookmarkSite('TM30 (Residence Notification)', 'https://tm30.immigration.go.th/tm30/'),
+      BookmarkSite('TDAC (Arrival Card)', 'https://tdac.immigration.go.th/arrival-card'),
+      BookmarkSite('DTV e-Visa', 'https://www.thaievisa.go.th/'),
+      BookmarkSite('Thailand Privilege (Elite Visa)', 'https://www.thailandprivilege.co.th/'),
+      BookmarkSite('Thailand Immigration', 'https://www.immigration.go.th/'),
+    ],
+    'Singapore': const [
+      BookmarkSite('ICA e-Services', 'https://www.ica.gov.sg/'),
+      BookmarkSite('SG Arrival Card', 'https://eservices.ica.gov.sg/sgarrivalcard/'),
+    ],
+    'Malaysia': const [
+      BookmarkSite('Malaysia Digital Arrival Card', 'https://imigresen-online.imi.gov.my/mdac/main'),
+      BookmarkSite('eVISA Malaysia', 'https://malaysiavisa.imi.gov.my/'),
+    ],
+  };
+  String _selectedCountry = 'Thailand';
+  String? _selectedSiteUrl;
   InAppWebViewController? _controller;
   final _cookieStore = ProfileCookieStore();
   final _credentialStore = ProfileCredentialStore();
@@ -33,15 +52,21 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
   bool _canGoForward = false;
 
   @override
+  void initState() {
+    super.initState();
+    _selectedSiteUrl = _countrySites[_selectedCountry]?.firstOrNull?.url;
+  }
+
+  @override
   Widget build(BuildContext context) {
     final profiles = ref.watch(profilesProvider);
     final activeId = ref.watch(activeProfileIdProvider);
     final active = profiles.where((p) => p.id == activeId).firstOrNull;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Visaif Browser')),
       body: Column(
         children: [
+          _buildFavoritesBar(),
           Padding(
             padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
             child: Row(
@@ -207,6 +232,77 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
         ],
       ),
     );
+  }
+
+  Widget _buildFavoritesBar() {
+    final sites = _countrySites[_selectedCountry] ?? const <BookmarkSite>[];
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+      color: Colors.blueGrey.withValues(alpha: 0.06),
+      child: Row(
+        children: [
+          const Icon(Icons.bookmarks_outlined, size: 18),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 170,
+            child: DropdownButtonFormField<String>(
+              key: ValueKey('country_$_selectedCountry'),
+              initialValue: _selectedCountry,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                border: OutlineInputBorder(),
+                isDense: true,
+                labelText: 'Country',
+              ),
+              items: [
+                for (final c in _countrySites.keys)
+                  DropdownMenuItem(value: c, child: Text(c)),
+              ],
+              onChanged: (v) {
+                if (v == null) return;
+                final first = _countrySites[v]?.firstOrNull;
+                setState(() {
+                  _selectedCountry = v;
+                  _selectedSiteUrl = first?.url;
+                });
+              },
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: DropdownButtonFormField<String>(
+              key: ValueKey('site_$_selectedCountry-$_selectedSiteUrl'),
+              initialValue: _selectedSiteUrl,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                border: OutlineInputBorder(),
+                isDense: true,
+                labelText: 'Popular visa / arrival links',
+              ),
+              items: [
+                for (final s in sites)
+                  DropdownMenuItem(value: s.url, child: Text(s.name, overflow: TextOverflow.ellipsis)),
+              ],
+              onChanged: (v) => setState(() => _selectedSiteUrl = v),
+            ),
+          ),
+          const SizedBox(width: 8),
+          ElevatedButton.icon(
+            onPressed: _selectedSiteUrl == null ? null : _openSelectedSite,
+            icon: const Icon(Icons.open_in_new),
+            label: const Text('Open'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openSelectedSite() async {
+    final url = _selectedSiteUrl;
+    if (url == null || url.isEmpty) return;
+    _urlCtrl.text = url;
+    await _go();
   }
 
   Future<void> _go() async {
@@ -546,6 +642,12 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
       );
     }
   }
+}
+
+class BookmarkSite {
+  const BookmarkSite(this.name, this.url);
+  final String name;
+  final String url;
 }
 
 extension<T> on Iterable<T> {
