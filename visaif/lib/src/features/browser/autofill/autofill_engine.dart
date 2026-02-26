@@ -52,6 +52,16 @@ class AutofillEngine {
           return role === 'combobox' || role === 'textbox';
         };
 
+        const isVisibleEditable = (el) => {
+          if (!isField(el)) return false;
+          if (el.disabled || el.readOnly) return false;
+          const style = window.getComputedStyle(el);
+          if (!style) return false;
+          if (style.display === 'none' || style.visibility === 'hidden') return false;
+          const rect = el.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0;
+        };
+
         const dispatchAll = (el) => {
           el.dispatchEvent(new Event('input', { bubbles: true }));
           el.dispatchEvent(new Event('change', { bubbles: true }));
@@ -60,7 +70,7 @@ class AutofillEngine {
 
         const setValue = (el, value) => {
           const tag = (el.tagName || '').toLowerCase();
-          const v = value ?? '';
+          const v = (value ?? '').toString();
           el.focus();
 
           if (tag === 'select') {
@@ -70,20 +80,21 @@ class AutofillEngine {
             if (!matched && opts.length > 0) matched = opts[0];
             if (matched) el.value = matched.value;
             dispatchAll(el);
-            return true;
+            const selectedText = norm((el.options && el.selectedIndex >= 0) ? el.options[el.selectedIndex].textContent : el.value);
+            return selectedText.includes(wanted) || norm(el.value) === wanted;
           }
 
           if ('value' in el) {
             el.value = v;
             dispatchAll(el);
-            return true;
+            return norm(el.value) === norm(v);
           }
 
           // role=combobox or other custom fields
           el.click();
           if ('value' in el) el.value = v;
           dispatchAll(el);
-          return true;
+          return ('value' in el) ? norm(el.value) === norm(v) : true;
         };
 
         const queryBySelectors = (key) => {
@@ -91,7 +102,7 @@ class AutofillEngine {
           for (const sel of candidates) {
             try {
               const el = document.querySelector(sel);
-              if (isField(el)) return { el, via: `selector:\${sel}` };
+              if (isVisibleEditable(el)) return { el, via: `selector:\${sel}` };
             } catch (_) {}
           }
           return null;
@@ -105,20 +116,20 @@ class AutofillEngine {
           const forId = labelEl.getAttribute && labelEl.getAttribute('for');
           if (forId) {
             const linked = document.getElementById(forId);
-            if (isField(linked)) return linked;
+            if (isVisibleEditable(linked)) return linked;
           }
 
           const local = labelEl.closest('div, td, section, form') || labelEl.parentElement;
           if (local) {
             const inBlock = local.querySelector('input, textarea, select, [role="combobox"], [role="textbox"]');
-            if (isField(inBlock)) return inBlock;
+            if (isVisibleEditable(inBlock)) return inBlock;
           }
 
           let sib = labelEl.nextElementSibling;
           while (sib) {
-            if (isField(sib)) return sib;
+            if (isVisibleEditable(sib)) return sib;
             const nested = sib.querySelector && sib.querySelector('input, textarea, select, [role="combobox"], [role="textbox"]');
-            if (isField(nested)) return nested;
+            if (isVisibleEditable(nested)) return nested;
             sib = sib.nextElementSibling;
           }
 
@@ -129,16 +140,23 @@ class AutofillEngine {
           const hints = (input.labels[key] || []).map(norm);
           if (!hints.length) return null;
 
+          const candidates = [];
           for (const labelEl of labelElements) {
             const txt = norm(labelEl.textContent || labelEl.innerText);
             if (!txt) continue;
-            if (hints.some(h => txt.includes(h))) {
-              const field = nearestFieldFromLabel(labelEl);
-              if (isField(field)) return { el: field, via: `label:\${txt.slice(0, 60)}` };
+            if (!hints.some(h => txt.includes(h))) continue;
+            if (txt.length > 120) continue; // avoid giant container text blocks
+            const field = nearestFieldFromLabel(labelEl);
+            if (isVisibleEditable(field)) {
+              const score = txt.length; // shorter label text usually more specific
+              candidates.push({ el: field, txt, score });
             }
           }
 
-          return null;
+          if (!candidates.length) return null;
+          candidates.sort((a, b) => a.score - b.score);
+          const picked = candidates[0];
+          return { el: picked.el, via: `label:\${picked.txt.slice(0, 60)}` };
         };
 
         // TM30 Birth Date has 3 fields side-by-side with one label.

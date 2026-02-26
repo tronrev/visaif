@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:visaif/src/features/browser/autofill/autofill_engine.dart';
+import 'package:visaif/src/features/browser/cookie_store.dart';
 import 'package:visaif/src/features/profiles/profile_providers.dart';
 
 class BrowserScreen extends ConsumerStatefulWidget {
@@ -14,6 +15,7 @@ class BrowserScreen extends ConsumerStatefulWidget {
 class _BrowserScreenState extends ConsumerState<BrowserScreen> {
   final _urlCtrl = TextEditingController(text: 'https://tm30.immigration.go.th/tm30/#/external/ifa/add');
   InAppWebViewController? _controller;
+  final _cookieStore = ProfileCookieStore();
   Uri _current = Uri.parse('https://tm30.immigration.go.th/tm30/#/external/ifa/add');
   String _status = 'Ready';
 
@@ -55,11 +57,20 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
           ),
           Expanded(
             child: InAppWebView(
+              initialSettings: InAppWebViewSettings(
+                javaScriptEnabled: true,
+                cacheEnabled: true,
+                incognito: false,
+                thirdPartyCookiesEnabled: true,
+              ),
               initialUrlRequest: URLRequest(url: WebUri(_urlCtrl.text)),
               onWebViewCreated: (c) => _controller = c,
-              onLoadStop: (c, uri) {
+              onLoadStop: (c, uri) async {
                 if (uri != null) {
                   setState(() => _current = uri);
+                  if (activeId != null) {
+                    await _cookieStore.saveFor(profileId: activeId, uri: uri);
+                  }
                 }
               },
             ),
@@ -72,6 +83,12 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
   Future<void> _go() async {
     final uri = Uri.tryParse(_urlCtrl.text.trim());
     if (uri == null) return;
+
+    final activeId = ref.read(activeProfileIdProvider);
+    if (activeId != null) {
+      await _cookieStore.restoreFor(profileId: activeId, uri: uri);
+    }
+
     await _controller?.loadUrl(urlRequest: URLRequest(url: WebUri(uri.toString())));
     setState(() => _current = uri);
   }
