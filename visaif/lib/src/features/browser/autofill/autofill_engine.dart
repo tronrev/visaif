@@ -110,7 +110,7 @@ class AutofillEngine {
 
         const labelElements = Array.from(document.querySelectorAll('label, .v-label, .mat-form-field-label, div, span'));
 
-        const nearestFieldFromLabel = (labelEl) => {
+        const nearestFieldFromLabel = (labelEl, preferCombo = false) => {
           if (!labelEl) return null;
 
           const forId = labelEl.getAttribute && labelEl.getAttribute('for');
@@ -119,17 +119,25 @@ class AutofillEngine {
             if (isVisibleEditable(linked)) return linked;
           }
 
+          const selectors = preferCombo
+            ? '[role="combobox"], select, .mat-select, .v-select input, input[aria-haspopup="listbox"], input'
+            : 'input, textarea, select, [role="combobox"], [role="textbox"]';
+
           const local = labelEl.closest('div, td, section, form') || labelEl.parentElement;
           if (local) {
-            const inBlock = local.querySelector('input, textarea, select, [role="combobox"], [role="textbox"]');
-            if (isVisibleEditable(inBlock)) return inBlock;
+            const all = Array.from(local.querySelectorAll(selectors));
+            const pick = all.find(isVisibleEditable);
+            if (pick) return pick;
           }
 
           let sib = labelEl.nextElementSibling;
           while (sib) {
             if (isVisibleEditable(sib)) return sib;
-            const nested = sib.querySelector && sib.querySelector('input, textarea, select, [role="combobox"], [role="textbox"]');
-            if (isVisibleEditable(nested)) return nested;
+            const nestedAll = sib.querySelectorAll
+              ? Array.from(sib.querySelectorAll(selectors))
+              : [];
+            const nested = nestedAll.find(isVisibleEditable);
+            if (nested) return nested;
             sib = sib.nextElementSibling;
           }
 
@@ -146,7 +154,10 @@ class AutofillEngine {
             if (!txt) continue;
             if (!hints.some(h => txt.includes(h))) continue;
             if (txt.length > 120) continue; // avoid giant container text blocks
-            const field = nearestFieldFromLabel(labelEl);
+            const field = nearestFieldFromLabel(
+              labelEl,
+              key === 'gender' || key === 'nationality',
+            );
             if (isVisibleEditable(field)) {
               const score = txt.length; // shorter label text usually more specific
               candidates.push({ el: field, txt, score });
@@ -164,26 +175,40 @@ class AutofillEngine {
         const findLabelNode = (hints) => {
           const hs = (hints || []).map(norm);
           if (!hs.length) return null;
+          const matches = [];
           for (const el of labelElements) {
             const txt = norm(el.textContent || el.innerText);
             if (!txt || txt.length > 120) continue;
-            if (hs.some(h => txt.includes(h))) return el;
+            if (hs.some(h => txt.includes(h))) matches.push({ el, score: txt.length });
           }
-          return null;
+          if (!matches.length) return null;
+          matches.sort((a, b) => a.score - b.score);
+          return matches[0].el;
+        };
+
+        const isVisible = (el) => {
+          if (!el) return false;
+          const rect = el.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0) return false;
+          const style = window.getComputedStyle(el);
+          return !!style && style.display !== 'none' && style.visibility !== 'hidden';
         };
 
         const clickBestOption = (wantedTexts) => {
           const wanted = (wantedTexts || []).map(norm).filter(Boolean);
-          const candidates = Array.from(document.querySelectorAll(
-            '[role="option"], mat-option, .mat-option, li, .v-list-item, button, div'
-          )).filter(el => {
+          const optionSel = [
+            '[role="option"]',
+            'mat-option',
+            '.mat-option',
+            '.v-list-item',
+            'li[role="option"]',
+            'li',
+          ].join(',');
+
+          const raw = Array.from(document.querySelectorAll(optionSel)).filter(isVisible);
+          const candidates = raw.filter(el => {
             const txt = norm(el.textContent || el.innerText);
-            if (!txt) return false;
-            const rect = el.getBoundingClientRect();
-            if (rect.width <= 0 || rect.height <= 0) return false;
-            const style = window.getComputedStyle(el);
-            if (!style || style.display === 'none' || style.visibility === 'hidden') return false;
-            return true;
+            return txt && txt.length <= 80;
           });
 
           let pick = null;
@@ -191,34 +216,30 @@ class AutofillEngine {
             pick = candidates.find(el => norm(el.textContent || el.innerText).includes(w));
             if (pick) break;
           }
-          if (!pick) pick = candidates.find(el => {
-            const t = norm(el.textContent || el.innerText);
-            return t.includes('female') || t.includes('หญิง');
-          });
           if (!pick && candidates.length) pick = candidates[0];
           if (!pick) return false;
 
-          pick.click();
+          const clickable = pick.closest('mat-option, [role="option"], li, button, .v-list-item') || pick;
+          clickable.click();
           return true;
         };
 
         const fillGenderByClick = async () => {
           const labelNode = findLabelNode(input.labels['gender'] || ['Gender', 'เพศ']);
           if (!labelNode) return false;
-          const field = nearestFieldFromLabel(labelNode);
+
+          const field = nearestFieldFromLabel(labelNode, true);
           if (!field) return false;
 
-          field.click();
-          field.dispatchEvent(new Event('mousedown', { bubbles: true }));
-          field.dispatchEvent(new Event('click', { bubbles: true }));
-          await sleep(120);
+          const openTarget = field.closest('[role="combobox"], .mat-select, .v-select, div, input') || field;
+          openTarget.click();
+          openTarget.dispatchEvent(new Event('mousedown', { bubbles: true }));
+          openTarget.dispatchEvent(new Event('click', { bubbles: true }));
+          await sleep(220);
 
           const target = norm(input.values['gender'] || '');
-          const wantsFemale = target.includes('female') || target.includes('f');
-          const ok = clickBestOption(wantsFemale
-            ? ['female', 'หญิง']
-            : ['male', 'ชาย']);
-
+          const wantsFemale = target.includes('female') || target === 'f';
+          const ok = clickBestOption(wantsFemale ? ['female', 'หญิง'] : ['male', 'ชาย']);
           return !!ok;
         };
 
@@ -226,16 +247,44 @@ class AutofillEngine {
           const labelNode = findLabelNode(input.labels['nationality'] || ['Nationality', 'สัญชาติ']);
           if (!labelNode) return false;
 
-          const block = labelNode.closest('div, td, section, form') || labelNode.parentElement;
+          const field = nearestFieldFromLabel(labelNode, true);
+          if (!field) return false;
+
+          const block = field.closest('div, td, section, form') || labelNode.closest('div, td, section, form') || labelNode.parentElement;
           if (!block) return false;
 
-          const searchBtn = block.querySelector('button, [role="button"], .material-icons, .mat-icon');
-          if (!searchBtn) return false;
+          // Step 1: click search icon/button near nationality field
+          let searchBtn = block.querySelector('button[aria-label*="search" i], [role="button"][aria-label*="search" i]');
+          if (!searchBtn) {
+            const iconNodes = Array.from(block.querySelectorAll('button, [role="button"], .mat-icon, .material-icons, i, span'));
+            searchBtn = iconNodes.find(el => norm(el.textContent || el.innerText) === 'search') || null;
+          }
 
-          searchBtn.click();
-          await sleep(150);
+          if (searchBtn) {
+            (searchBtn.closest('button, [role="button"], .mat-icon-button') || searchBtn).click();
+            await sleep(220);
+          } else {
+            // fallback: open combobox directly
+            (field.closest('[role="combobox"], .mat-select, .v-select, div') || field).click();
+            await sleep(220);
+          }
 
+          // Step 2: if popup has search input, type keyword then choose first best option
           const n = norm(input.values['nationality'] || '');
+          const query = n.includes('chinese') ? 'china' : (n || '');
+
+          const popupInput = Array.from(document.querySelectorAll(
+            'input[placeholder*="search" i], input[aria-label*="search" i], .mat-dialog-container input, .v-overlay-container input'
+          )).find(isVisible);
+
+          if (popupInput && query) {
+            popupInput.focus();
+            popupInput.value = query;
+            popupInput.dispatchEvent(new Event('input', { bubbles: true }));
+            popupInput.dispatchEvent(new Event('change', { bubbles: true }));
+            await sleep(220);
+          }
+
           const wants = [];
           if (n) wants.push(n);
           if (n.includes('chinese')) wants.push('china', "people's republic of china", 'chn', 'จีน');
@@ -285,6 +334,7 @@ class AutofillEngine {
         // fill non-dob first
         for (const key of keys) {
           if (key === 'dobDay' || key === 'dobMonth' || key === 'dobYear') continue;
+          if (key === 'gender' || key === 'nationality') continue; // handled by click-select strategy
           const value = input.values[key] ?? '';
 
           let picked = queryBySelectors(key);
