@@ -78,31 +78,54 @@ class AutofillEngine {
         const findByLabel = (key) => {
           const hints = (input.labels[key] || []).map(norm);
           if (!hints.length) return null;
+
           const labels = Array.from(document.querySelectorAll('label,span,div')).filter(isVisible);
+          const allInputs = Array.from(document.querySelectorAll(inputSel))
+            .filter(isVisible)
+            .filter(el => !used.has(keyOf(el)));
+          if (!allInputs.length) return null;
+
+          const candidates = [];
           for (const l of labels) {
             const t = norm(l.textContent || l.innerText);
-            if (!t || t.length > 80) continue;
+            if (!t || t.length > 120) continue;
             if (!hints.some(h => t.includes(h))) continue;
 
-            const box = l.closest('div,td,section,form') || l.parentElement;
-            if (!box) continue;
-            const inputs = Array.from(box.querySelectorAll(inputSel)).filter(isVisible);
-            if (!inputs.length) continue;
-
             const lr = l.getBoundingClientRect();
-            const scored = inputs
-              .filter(el => !used.has(keyOf(el)))
+            const near = allInputs
               .map(el => {
                 const r = el.getBoundingClientRect();
                 const dx = Math.abs((r.left + r.width / 2) - (lr.left + lr.width / 2));
                 const dy = Math.abs((r.top + r.height / 2) - (lr.top + lr.height / 2));
-                return { el, score: dx + dy * 1.8 };
+                return { el, score: dx + dy * 1.8, dy };
               })
+              .filter(x => x.dy < 260)
               .sort((a, b) => a.score - b.score);
 
-            if (scored.length) return scored[0].el;
+            if (near.length) {
+              candidates.push(near[0]);
+            }
           }
-          return null;
+
+          if (!candidates.length) return null;
+          candidates.sort((a, b) => a.score - b.score);
+          return candidates[0].el;
+        };
+
+        const findByAttrTokens = (tokens) => {
+          const all = Array.from(document.querySelectorAll(inputSel))
+            .filter(isVisible)
+            .filter(el => !used.has(keyOf(el)));
+          const toks = (tokens || []).map(norm);
+          return all.find(el => {
+            const bag = norm([
+              el.getAttribute('name') || '',
+              el.getAttribute('id') || '',
+              el.getAttribute('placeholder') || '',
+              el.getAttribute('aria-label') || '',
+            ].join(' '));
+            return toks.some(t => bag.includes(t));
+          }) || null;
         };
 
         const findField = (key) => {
@@ -114,6 +137,19 @@ class AutofillEngine {
               if (pick) return pick;
             } catch(_) {}
           }
+
+          const tokenMap = {
+            familyName: ['family', 'surname', 'last'],
+            firstName: ['first', 'given'],
+            middleName: ['middle'],
+            passportNo: ['passport'],
+            nationality: ['national'],
+            residenceCountry: ['residence', 'country'],
+            phoneNo: ['phone', 'mobile', 'tel'],
+          };
+          const byAttr = findByAttrTokens(tokenMap[key] || []);
+          if (byAttr) return byAttr;
+
           return findByLabel(key);
         };
 
