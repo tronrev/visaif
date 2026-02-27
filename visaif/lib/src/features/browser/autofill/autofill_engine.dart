@@ -57,6 +57,7 @@ class AutofillEngine {
         const sleep = (ms) => new Promise(r => setTimeout(r, ms));
         const pause = async (a=140,b=360) => await sleep(Math.floor(a + Math.random() * (b-a+1)));
         const used = new Set();
+        const bound = {};
         const keyOf = (el) => {
           if (!el) return '';
           const id = el.id || '';
@@ -326,15 +327,38 @@ class AutofillEngine {
           if (key === 'gender') continue;
           const val = input.values[key] ?? '';
           if (!val) continue;
-          const f = resolveFieldForKey(key);
+          let f = resolveFieldForKey(key);
           if (!f) {
             out.push({ key, ok: false, note: 'not_found' });
             dbg(`tdac:\${key}:not_found`);
             continue;
           }
 
-          const k = keyOf(f);
+          let k = keyOf(f);
+          if (key === 'residenceCountry' && bound['nationality'] && k === bound['nationality']) {
+            dbg('tdac:residenceCountry:collision_with_nationality');
+            // try to find another visible candidate, excluding the nationality field
+            const alternatives = Array.from(document.querySelectorAll(inputSel))
+              .filter(isVisible)
+              .filter(el => !used.has(keyOf(el)))
+              .filter(el => keyOf(el) !== bound['nationality']);
+            const alt = alternatives.find(el => {
+              const bag = norm([
+                el.getAttribute('name') || '',
+                el.getAttribute('id') || '',
+                el.getAttribute('placeholder') || '',
+                el.getAttribute('aria-label') || '',
+              ].join(' '));
+              return bag.includes('residence') || bag.includes('country');
+            });
+            if (alt) {
+              f = alt;
+              k = keyOf(f);
+            }
+          }
           const tag = (f.tagName || '').toLowerCase();
+          const beforeVal = norm(('value' in f ? f.value : '') || '');
+          dbg(`tdac:\${key}:target=\${k}:before=\${beforeVal}`);
           let ok = false;
           if (key === 'nationality' || key === 'residenceCountry') {
             ok = await fillComboLike(
@@ -353,8 +377,10 @@ class AutofillEngine {
             ok = await typeSlow(f, val);
           }
           out.push({ key, ok, note: 'filled' });
-          dbg(`tdac:\${key}:filled:\${ok}:\${tag}`);
+          const afterVal = norm(('value' in f ? f.value : '') || '');
+          dbg(`tdac:\${key}:filled:\${ok}:\${tag}:after=\${afterVal}`);
           used.add(k);
+          bound[key] = k;
           await pause(150, 340);
         }
 
