@@ -275,7 +275,7 @@ class AutofillEngine {
         dbg('tdac:start');
         const orderedKeys = [
           'familyName', 'firstName', 'middleName', 'passportNo',
-          'birthYear', 'birthMonth', 'birthDay',
+          'birthYear', 'birthMonth', 'birthDay', 'gender',
           'residenceCountry', 'phoneNo', 'nationality'
         ];
 
@@ -334,9 +334,30 @@ class AutofillEngine {
         };
 
         for (const key of orderedKeys) {
-          if (key === 'gender') continue;
           const val = input.values[key] ?? '';
           if (!val) continue;
+
+          if (key === 'gender') {
+            const g = norm(val);
+            const female = g.includes('female') || g === 'f';
+            const wanted = female ? ['female'] : ['male'];
+            const radios = Array.from(document.querySelectorAll('label,span,div,button')).filter(isVisible);
+            let clicked = false;
+            for (const el of radios) {
+              const t = norm(el.textContent || el.innerText);
+              if (!t || t.length > 40) continue;
+              if (wanted.some(w => t.includes(w))) {
+                click(el);
+                clicked = true;
+                break;
+              }
+            }
+            out.push({ key: 'gender', ok: clicked, note: clicked ? 'radio_click' : 'radio_not_found' });
+            dbg(`tdac:gender:filled:\${clicked}:radio`);
+            await pause(120, 260);
+            continue;
+          }
+
           let f = resolveFieldForKey(key);
           if (!f) {
             out.push({ key, ok: false, note: 'not_found' });
