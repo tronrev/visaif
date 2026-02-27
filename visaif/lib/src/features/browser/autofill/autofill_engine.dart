@@ -296,21 +296,29 @@ class AutofillEngine {
           return true;
         };
 
-        const typeByKeys = async (el, text) => {
+        const setNativeValue = (el, v) => {
+          const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+          if (setter) setter.call(el, v);
+          else el.value = v;
+        };
+
+        const typeByKeys = async (el, text, emitChange = true) => {
           const t = (text || '').toString();
           el.focus();
-          el.value = '';
+          setNativeValue(el, '');
           el.dispatchEvent(new Event('input', { bubbles: true }));
           await pause(40, 110);
           for (const ch of t) {
             el.dispatchEvent(new KeyboardEvent('keydown', { key: ch, bubbles: true }));
             el.dispatchEvent(new KeyboardEvent('keypress', { key: ch, bubbles: true }));
-            el.value = (el.value || '') + ch;
+            setNativeValue(el, (el.value || '') + ch);
             el.dispatchEvent(new Event('input', { bubbles: true }));
             el.dispatchEvent(new KeyboardEvent('keyup', { key: ch, bubbles: true }));
             await pause(20, 60);
           }
-          el.dispatchEvent(new Event('change', { bubbles: true }));
+          if (emitChange) {
+            el.dispatchEvent(new Event('change', { bubbles: true }));
+          }
         };
 
         const fillComboLike = async (field, value, mode = 'generic') => {
@@ -324,16 +332,26 @@ class AutofillEngine {
           }
 
           if ('value' in field) {
-            await typeByKeys(field, query);
+            // nationality on TDAC often clears on change; keep it as input-only typing.
+            await typeByKeys(field, query, mode !== 'nationality');
           }
 
           // User-requested behavior: for nationality, only type CHN and stop.
           if (mode === 'nationality') {
-            const immediate = norm(('value' in field ? field.value : '') || '');
-            await sleep(1000 + Math.floor(Math.random() * 250));
-            const delayed = norm(('value' in field ? field.value : '') || '');
-            dbg(`tdac:nationality:typed=\${norm(query)}:immediate=\${immediate}:delayed=\${delayed}`);
-            return delayed.includes('chn') || immediate.includes('chn');
+            const attempts = [0, 260, 520, 900, 1200];
+            let last = norm(('value' in field ? field.value : '') || '');
+            for (const ms of attempts) {
+              if (ms > 0) await sleep(ms);
+              let now = norm(('value' in field ? field.value : '') || '');
+              if (!now || now.length < 3) {
+                await typeByKeys(field, query, false);
+                now = norm(('value' in field ? field.value : '') || '');
+                dbg(`tdac:nationality:retype@\${ms}:\${now}`);
+              }
+              last = now;
+            }
+            dbg(`tdac:nationality:typed=\${norm(query)}:final=\${last}`);
+            return last.includes('chn');
           }
 
           await pause(120, 260);
