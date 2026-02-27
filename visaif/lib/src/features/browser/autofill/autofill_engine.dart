@@ -56,6 +56,14 @@ class AutofillEngine {
         const norm = (s) => (s || '').toString().replace(/\\s+/g, ' ').trim().toLowerCase();
         const sleep = (ms) => new Promise(r => setTimeout(r, ms));
         const pause = async (a=140,b=360) => await sleep(Math.floor(a + Math.random() * (b-a+1)));
+        const used = new Set();
+        const keyOf = (el) => {
+          if (!el) return '';
+          const id = el.id || '';
+          const name = el.name || '';
+          const ph = el.placeholder || '';
+          return [el.tagName, id, name, ph].join('|');
+        };
 
         const isVisible = (el) => {
           if (!el) return false;
@@ -73,12 +81,26 @@ class AutofillEngine {
           const labels = Array.from(document.querySelectorAll('label,span,div')).filter(isVisible);
           for (const l of labels) {
             const t = norm(l.textContent || l.innerText);
-            if (!t || t.length > 120) continue;
+            if (!t || t.length > 80) continue;
             if (!hints.some(h => t.includes(h))) continue;
+
             const box = l.closest('div,td,section,form') || l.parentElement;
             if (!box) continue;
-            const f = Array.from(box.querySelectorAll(inputSel)).find(isVisible);
-            if (f) return f;
+            const inputs = Array.from(box.querySelectorAll(inputSel)).filter(isVisible);
+            if (!inputs.length) continue;
+
+            const lr = l.getBoundingClientRect();
+            const scored = inputs
+              .filter(el => !used.has(keyOf(el)))
+              .map(el => {
+                const r = el.getBoundingClientRect();
+                const dx = Math.abs((r.left + r.width / 2) - (lr.left + lr.width / 2));
+                const dy = Math.abs((r.top + r.height / 2) - (lr.top + lr.height / 2));
+                return { el, score: dx + dy * 1.8 };
+              })
+              .sort((a, b) => a.score - b.score);
+
+            if (scored.length) return scored[0].el;
           }
           return null;
         };
@@ -87,8 +109,9 @@ class AutofillEngine {
           const cands = input.selectors[key] || [];
           for (const s of cands) {
             try {
-              const el = document.querySelector(s);
-              if (isVisible(el)) return el;
+              const all = Array.from(document.querySelectorAll(s)).filter(isVisible);
+              const pick = all.find(el => !used.has(keyOf(el)));
+              if (pick) return pick;
             } catch(_) {}
           }
           return findByLabel(key);
@@ -118,6 +141,7 @@ class AutofillEngine {
           try { el.click(); } catch(_) {}
         };
 
+        dbg('tdac:start');
         for (const key of Object.keys(input.values)) {
           if (key === 'gender') continue;
           const val = input.values[key] ?? '';
@@ -125,9 +149,11 @@ class AutofillEngine {
           const f = findField(key);
           if (!f) {
             out.push({ key, ok: false, note: 'not_found' });
+            dbg(`tdac:\${key}:not_found`);
             continue;
           }
 
+          const k = keyOf(f);
           const tag = (f.tagName || '').toLowerCase();
           let ok = false;
           if (tag === 'select') {
@@ -141,6 +167,8 @@ class AutofillEngine {
             ok = await typeSlow(f, val);
           }
           out.push({ key, ok, note: 'filled' });
+          dbg(`tdac:\${key}:filled:\${ok}:\${tag}`);
+          used.add(k);
           await pause(150, 340);
         }
 
