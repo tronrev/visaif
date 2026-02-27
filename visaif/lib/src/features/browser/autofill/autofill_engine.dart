@@ -74,13 +74,23 @@ class AutofillEngine {
           return !!st && st.display !== 'none' && st.visibility !== 'hidden';
         };
 
+        const isUsableField = (el) => {
+          if (!isVisible(el)) return false;
+          const tag = (el.tagName || '').toLowerCase();
+          if (tag === 'input') {
+            const t = norm(el.getAttribute('type') || 'text');
+            if (['radio', 'checkbox', 'hidden', 'button', 'submit'].includes(t)) return false;
+          }
+          return true;
+        };
+
         const inputSel = 'input,textarea,select,[role="combobox"],[role="textbox"]';
 
         const findFieldNearLabelText = (labelText) => {
           const tWanted = norm(labelText || '');
           if (!tWanted) return null;
           const labels = Array.from(document.querySelectorAll('label,span,div')).filter(isVisible);
-          const allInputs = Array.from(document.querySelectorAll(inputSel)).filter(isVisible);
+          const allInputs = Array.from(document.querySelectorAll(inputSel)).filter(isUsableField);
           let best = null;
           for (const l of labels) {
             const t = norm(l.textContent || l.innerText);
@@ -105,7 +115,7 @@ class AutofillEngine {
 
           const labels = Array.from(document.querySelectorAll('label,span,div')).filter(isVisible);
           const allInputs = Array.from(document.querySelectorAll(inputSel))
-            .filter(isVisible)
+            .filter(isUsableField)
             .filter(el => !used.has(keyOf(el)));
           if (!allInputs.length) return null;
 
@@ -138,7 +148,7 @@ class AutofillEngine {
 
         const findByAttrTokens = (tokens, allowUsed = false) => {
           const all = Array.from(document.querySelectorAll(inputSel))
-            .filter(isVisible)
+            .filter(isUsableField)
             .filter(el => allowUsed || !used.has(keyOf(el)));
           const toks = (tokens || []).map(norm);
           return all.find(el => {
@@ -156,7 +166,7 @@ class AutofillEngine {
           const cands = input.selectors[key] || [];
           for (const s of cands) {
             try {
-              const all = Array.from(document.querySelectorAll(s)).filter(isVisible);
+              const all = Array.from(document.querySelectorAll(s)).filter(isUsableField);
               const pick = all.find(el => allowUsed || !used.has(keyOf(el)));
               if (pick) return pick;
             } catch(_) {}
@@ -181,7 +191,7 @@ class AutofillEngine {
           // Hard preference to avoid wrong slot writes.
           if (key === 'familyName') {
             const byPlaceholder = Array.from(document.querySelectorAll('input'))
-              .filter(isVisible)
+              .filter(isUsableField)
               .filter(el => !used.has(keyOf(el)))
               .find(el => norm(el.getAttribute('placeholder') || '').includes('if none'));
             if (byPlaceholder) return byPlaceholder;
@@ -265,8 +275,8 @@ class AutofillEngine {
         dbg('tdac:start');
         const orderedKeys = [
           'familyName', 'firstName', 'middleName', 'passportNo',
-          'nationality', 'birthYear', 'birthMonth', 'birthDay',
-          'residenceCountry', 'phoneNo'
+          'birthYear', 'birthMonth', 'birthDay',
+          'residenceCountry', 'phoneNo', 'nationality'
         ];
 
         const selectFromOptions = async (wantedTexts) => {
@@ -339,7 +349,7 @@ class AutofillEngine {
             dbg('tdac:residenceCountry:collision_with_nationality');
             // try to find another visible candidate, excluding the nationality field
             const alternatives = Array.from(document.querySelectorAll(inputSel))
-              .filter(isVisible)
+              .filter(isUsableField)
               .filter(el => !used.has(keyOf(el)))
               .filter(el => keyOf(el) !== bound['nationality']);
             const alt = alternatives.find(el => {
@@ -384,24 +394,7 @@ class AutofillEngine {
           await pause(150, 340);
         }
 
-        // gender radio by text
-        const g = norm(input.values['gender'] || '');
-        if (g) {
-          const female = g.includes('female') || g === 'f';
-          const wanted = female ? ['female'] : ['male'];
-          const radios = Array.from(document.querySelectorAll('label,span,div,button')).filter(isVisible);
-          let clicked = false;
-          for (const el of radios) {
-            const t = norm(el.textContent || el.innerText);
-            if (!t || t.length > 40) continue;
-            if (wanted.some(w => t.includes(w))) {
-              click(el);
-              clicked = true;
-              break;
-            }
-          }
-          out.push({ key: 'gender', ok: clicked, note: clicked ? 'radio_click' : 'radio_not_found' });
-        }
+        // Keep nationality as last write with no further UI actions afterward.
 
         return out;
       })();
