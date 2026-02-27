@@ -308,13 +308,13 @@ class AutofillEngine {
             field.dispatchEvent(new Event('change', { bubbles: true }));
           }
 
-          // TDAC nationality dropdown has animation; wait ~1s before picking.
+          // User-requested behavior: for nationality, only type CHN and stop.
           if (mode === 'nationality') {
             await sleep(950 + Math.floor(Math.random() * 250));
-          } else {
-            await pause(120, 260);
+            return true;
           }
 
+          await pause(120, 260);
           const wants = [norm(query), v];
           if (v.includes('chinese') || v === 'chn') {
             wants.push('chn', 'china', "people's republic of china", 'chinese');
