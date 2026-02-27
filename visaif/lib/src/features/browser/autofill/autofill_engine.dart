@@ -291,7 +291,7 @@ class AutofillEngine {
           await pause(120, 260);
 
           let query = (value || '').toString();
-          if (mode === 'nationality' && (v.includes('chinese') || v === 'chn')) {
+          if ((mode === 'nationality' || mode === 'residenceCountry') && (v.includes('chinese') || v === 'chn')) {
             query = 'CHN';
           }
 
@@ -306,6 +306,13 @@ class AutofillEngine {
               await pause(15, 50);
             }
             field.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+
+          // TDAC nationality dropdown has animation; wait ~1s before picking.
+          if (mode === 'nationality') {
+            await sleep(950 + Math.floor(Math.random() * 250));
+          } else {
+            await pause(120, 260);
           }
 
           const wants = [norm(query), v];
