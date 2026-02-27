@@ -75,6 +75,29 @@ class AutofillEngine {
 
         const inputSel = 'input,textarea,select,[role="combobox"],[role="textbox"]';
 
+        const findFieldNearLabelText = (labelText) => {
+          const tWanted = norm(labelText || '');
+          if (!tWanted) return null;
+          const labels = Array.from(document.querySelectorAll('label,span,div')).filter(isVisible);
+          const allInputs = Array.from(document.querySelectorAll(inputSel)).filter(isVisible);
+          let best = null;
+          for (const l of labels) {
+            const t = norm(l.textContent || l.innerText);
+            if (!t || !t.includes(tWanted) || t.length > 120) continue;
+            const lr = l.getBoundingClientRect();
+            for (const el of allInputs) {
+              const r = el.getBoundingClientRect();
+              const dx = (r.left + r.width / 2) - (lr.left + lr.width / 2);
+              const dy = Math.abs((r.top + r.height / 2) - (lr.top + lr.height / 2));
+              // prefer same-row field on the right side of label
+              const penalty = (dx < -20 ? 300 : 0);
+              const score = Math.abs(dx) + dy * 2 + penalty;
+              if (!best || score < best.score) best = { el, score };
+            }
+          }
+          return best?.el || null;
+        };
+
         const findByLabel = (key) => {
           const hints = (input.labels[key] || []).map(norm);
           if (!hints.length) return null;
@@ -254,19 +277,37 @@ class AutofillEngine {
           await pause(150, 340);
         }
 
-        // post-fix: if familyName missing but middleName equals surname, move it
-        const fam = findField('familyName', true);
-        const mid = findField('middleName', true);
+        // post-fix: if surname landed in middleName, move it to familyName
+        let fam = findFieldNearLabelText('Family Name') || findField('familyName', true);
+        let mid = findFieldNearLabelText('Middle Name') || findField('middleName', true);
         const surname = norm(input.values['familyName'] || '');
         if (fam && mid && 'value' in fam && 'value' in mid) {
-          const fv = norm(fam.value || '');
-          const mv = norm(mid.value || '');
+          let fv = norm(fam.value || '');
+          let mv = norm(mid.value || '');
+
           if (!fv && mv && mv === surname) {
             await typeSlow(fam, input.values['familyName'] || '');
             mid.value = '';
             mid.dispatchEvent(new Event('input', { bubbles: true }));
             mid.dispatchEvent(new Event('change', { bubbles: true }));
             dbg('tdac:familyName:postfix_from_middle');
+            fv = norm(fam.value || '');
+            mv = norm(mid.value || '');
+          }
+
+          // common CN profile: no middle name, keep it blank
+          const nat = norm(input.values['nationality'] || '');
+          if ((nat.includes('chinese') || nat === 'chn') && mv) {
+            mid.value = '';
+            mid.dispatchEvent(new Event('input', { bubbles: true }));
+            mid.dispatchEvent(new Event('change', { bubbles: true }));
+            dbg('tdac:middleName:cleared_for_cn');
+          }
+
+          // final guarantee for required Family Name
+          if (!fv && surname) {
+            await typeSlow(fam, input.values['familyName'] || '');
+            dbg('tdac:familyName:forced_fill');
           }
         }
 
