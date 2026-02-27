@@ -199,6 +199,17 @@ class AutofillEngine {
             if (byLabel && !used.has(keyOf(byLabel))) return byLabel;
           }
 
+          if (key === 'passportNo') {
+            const middleField = findFieldNearLabelText('Middle Name');
+            const middleKey = middleField ? keyOf(middleField) : '';
+
+            const byLabel = findFieldNearLabelText('Passport No');
+            if (byLabel && !used.has(keyOf(byLabel)) && keyOf(byLabel) !== middleKey) return byLabel;
+
+            const byPassportAttr = findByAttrTokens(['passport', 'passport no', 'passportno'], false);
+            if (byPassportAttr && keyOf(byPassportAttr) !== middleKey) return byPassportAttr;
+          }
+
           return findField(key);
         };
 
