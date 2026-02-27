@@ -340,30 +340,46 @@ class AutofillEngine {
           if (key === 'gender') {
             const g = norm(val);
             const female = g.includes('female') || g === 'f';
-            const wanted = female ? 'female' : 'male';
 
-            const radioInputs = Array.from(document.querySelectorAll('input[type="radio"]')).filter(isVisible);
+            const genderLabel = findFieldNearLabelText('Gender');
+            const genderBlock = (genderLabel?.closest('div,td,section,form') || document.body);
+
+            // Material radios may be visually hidden inputs; do not require visibility here.
+            let radios = Array.from(genderBlock.querySelectorAll('input[type="radio"]'));
+            if (!radios.length) radios = Array.from(document.querySelectorAll('input[type="radio"]'));
+
+            dbg(`tdac:gender:radios=\${radios.length}`);
+
             let targetRadio = null;
+            for (const r of radios) {
+              const host = r.closest('mat-radio-button, .mat-radio-button, .mat-mdc-radio-button, label, div') || r.parentElement;
+              const txt = norm(host?.textContent || host?.innerText || '');
+              if (!txt) continue;
+              if (female && txt.includes('female')) { targetRadio = r; break; }
+              if (!female && txt.includes('male')) { targetRadio = r; break; }
+            }
 
-            for (const r of radioInputs) {
-              const box = r.closest('label, mat-radio-button, .mat-radio-button, .mat-mdc-radio-button, div') || r.parentElement;
-              const txt = norm(box?.textContent || box?.innerText || '');
-              if (txt.includes(wanted)) {
-                targetRadio = r;
-                break;
-              }
+            // fallback by index order in group: usually Female then Male
+            if (!targetRadio && radios.length >= 2) {
+              targetRadio = female ? radios[0] : radios[1];
+              dbg('tdac:gender:fallback_index');
             }
 
             let clicked = false;
             if (targetRadio) {
-              const clickable = targetRadio.closest('label, mat-radio-button, .mat-radio-button, .mat-mdc-radio-button, div') || targetRadio;
+              const clickable = targetRadio.closest('mat-radio-button, .mat-radio-button, .mat-mdc-radio-button, label, div') || targetRadio;
               click(clickable);
-              await pause(80, 160);
-              // force-check for stubborn component wrappers
+              await pause(100, 220);
+
+              // force value at input level for Angular forms
               targetRadio.checked = true;
+              targetRadio.dispatchEvent(new Event('click', { bubbles: true }));
               targetRadio.dispatchEvent(new Event('input', { bubbles: true }));
               targetRadio.dispatchEvent(new Event('change', { bubbles: true }));
-              clicked = !!targetRadio.checked;
+              await pause(80, 180);
+
+              clicked = radios.some(r => r.checked === true) && targetRadio.checked === true;
+              dbg(`tdac:gender:target=\${keyOf(targetRadio)}:checked=\${targetRadio.checked}`);
             }
 
             out.push({ key: 'gender', ok: clicked, note: clicked ? 'radio_checked' : 'radio_not_found' });
