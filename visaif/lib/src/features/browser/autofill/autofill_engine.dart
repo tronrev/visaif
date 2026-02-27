@@ -210,6 +210,30 @@ class AutofillEngine {
             if (byPassportAttr && keyOf(byPassportAttr) !== middleKey) return byPassportAttr;
           }
 
+          if (key === 'nationality') {
+            const family = findFieldNearLabelText('Family Name');
+            const first = findFieldNearLabelText('First Name');
+            const middle = findFieldNearLabelText('Middle Name');
+            const passport = findFieldNearLabelText('Passport No');
+            const blocked = new Set([
+              family ? keyOf(family) : '',
+              first ? keyOf(first) : '',
+              middle ? keyOf(middle) : '',
+              passport ? keyOf(passport) : '',
+            ]);
+
+            const byLabel = findFieldNearLabelText('Nationality/Citizenship') || findFieldNearLabelText('Nationality');
+            if (byLabel && !used.has(keyOf(byLabel)) && !blocked.has(keyOf(byLabel))) return byLabel;
+
+            const byAttr = findByAttrTokens(['nationality', 'citizenship', 'country'], false);
+            if (byAttr && !blocked.has(keyOf(byAttr))) return byAttr;
+          }
+
+          if (key === 'residenceCountry') {
+            const byLabel = findFieldNearLabelText('Country/Territory of Residence');
+            if (byLabel && !used.has(keyOf(byLabel))) return byLabel;
+          }
+
           return findField(key);
         };
 
@@ -261,24 +285,33 @@ class AutofillEngine {
           return true;
         };
 
-        const fillComboLike = async (field, value) => {
+        const fillComboLike = async (field, value, mode = 'generic') => {
           const v = norm(value);
           click(field);
           await pause(120, 260);
+
+          let query = (value || '').toString();
+          if (mode === 'nationality' && (v.includes('chinese') || v === 'chn')) {
+            query = 'CHN';
+          }
+
           if ('value' in field) {
             field.focus();
             field.value = '';
             field.dispatchEvent(new Event('input', { bubbles: true }));
             await pause(40, 110);
-            for (const ch of (value || '').toString()) {
+            for (const ch of query) {
               field.value = (field.value || '') + ch;
               field.dispatchEvent(new Event('input', { bubbles: true }));
               await pause(15, 50);
             }
             field.dispatchEvent(new Event('change', { bubbles: true }));
           }
-          const wants = [v];
-          if (v.includes('chinese')) wants.push('china', 'chn', "people's republic of china");
+
+          const wants = [norm(query), v];
+          if (v.includes('chinese') || v === 'chn') {
+            wants.push('chn', 'china', "people's republic of china", 'chinese');
+          }
           return await selectFromOptions(wants);
         };
 
@@ -297,7 +330,11 @@ class AutofillEngine {
           const tag = (f.tagName || '').toLowerCase();
           let ok = false;
           if (key === 'nationality' || key === 'residenceCountry') {
-            ok = await fillComboLike(f, val);
+            ok = await fillComboLike(
+              f,
+              val,
+              key === 'nationality' ? 'nationality' : 'residenceCountry',
+            );
           } else if (tag === 'select') {
             const opts = Array.from(f.options || []);
             const wanted = norm(val);
