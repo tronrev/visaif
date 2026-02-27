@@ -176,6 +176,32 @@ class AutofillEngine {
           return findByLabel(key);
         };
 
+        const resolveFieldForKey = (key) => {
+          // Hard preference to avoid wrong slot writes.
+          if (key === 'familyName') {
+            const byPlaceholder = Array.from(document.querySelectorAll('input'))
+              .filter(isVisible)
+              .filter(el => !used.has(keyOf(el)))
+              .find(el => norm(el.getAttribute('placeholder') || '').includes('if none'));
+            if (byPlaceholder) return byPlaceholder;
+
+            const byLabel = findFieldNearLabelText('Family Name');
+            if (byLabel && !used.has(keyOf(byLabel))) return byLabel;
+          }
+
+          if (key === 'middleName') {
+            const byLabel = findFieldNearLabelText('Middle Name');
+            if (byLabel && !used.has(keyOf(byLabel))) return byLabel;
+          }
+
+          if (key === 'firstName') {
+            const byLabel = findFieldNearLabelText('First Name');
+            if (byLabel && !used.has(keyOf(byLabel))) return byLabel;
+          }
+
+          return findField(key);
+        };
+
         const typeSlow = async (el, val) => {
           const v = (val || '').toString();
           el.focus();
@@ -249,7 +275,7 @@ class AutofillEngine {
           if (key === 'gender') continue;
           const val = input.values[key] ?? '';
           if (!val) continue;
-          const f = findField(key);
+          const f = resolveFieldForKey(key);
           if (!f) {
             out.push({ key, ok: false, note: 'not_found' });
             dbg(`tdac:\${key}:not_found`);
@@ -275,40 +301,6 @@ class AutofillEngine {
           dbg(`tdac:\${key}:filled:\${ok}:\${tag}`);
           used.add(k);
           await pause(150, 340);
-        }
-
-        // post-fix: if surname landed in middleName, move it to familyName
-        let fam = findFieldNearLabelText('Family Name') || findField('familyName', true);
-        let mid = findFieldNearLabelText('Middle Name') || findField('middleName', true);
-        const surname = norm(input.values['familyName'] || '');
-        if (fam && mid && 'value' in fam && 'value' in mid) {
-          let fv = norm(fam.value || '');
-          let mv = norm(mid.value || '');
-
-          if (!fv && mv && mv === surname) {
-            await typeSlow(fam, input.values['familyName'] || '');
-            mid.value = '';
-            mid.dispatchEvent(new Event('input', { bubbles: true }));
-            mid.dispatchEvent(new Event('change', { bubbles: true }));
-            dbg('tdac:familyName:postfix_from_middle');
-            fv = norm(fam.value || '');
-            mv = norm(mid.value || '');
-          }
-
-          // common CN profile: no middle name, keep it blank
-          const nat = norm(input.values['nationality'] || '');
-          if ((nat.includes('chinese') || nat === 'chn') && mv) {
-            mid.value = '';
-            mid.dispatchEvent(new Event('input', { bubbles: true }));
-            mid.dispatchEvent(new Event('change', { bubbles: true }));
-            dbg('tdac:middleName:cleared_for_cn');
-          }
-
-          // final guarantee for required Family Name
-          if (!fv && surname) {
-            await typeSlow(fam, input.values['familyName'] || '');
-            dbg('tdac:familyName:forced_fill');
-          }
         }
 
         // gender radio by text
