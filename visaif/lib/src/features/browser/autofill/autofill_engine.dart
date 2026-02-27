@@ -336,7 +336,7 @@ class AutofillEngine {
             await typeByKeys(field, query, mode !== 'nationality');
           }
 
-          // User-requested behavior: for nationality, only type CHN and stop.
+          // Nationality: type CHN, wait animation, then auto-click CHN option.
           if (mode === 'nationality') {
             const attempts = [0, 260, 520, 900, 1200];
             let last = norm(('value' in field ? field.value : '') || '');
@@ -350,7 +350,24 @@ class AutofillEngine {
               }
               last = now;
             }
-            dbg(`tdac:nationality:typed=\${norm(query)}:final=\${last}`);
+
+            await sleep(950 + Math.floor(Math.random() * 250));
+            const options = Array.from(document.querySelectorAll('[role="option"], li, .mat-option, .v-list-item'))
+              .filter(isVisible)
+              .filter(el => norm(el.textContent || el.innerText).length > 0);
+            const chnOpt = options.find(el => {
+              const t = norm(el.textContent || el.innerText);
+              return t.startsWith('chn') || t.includes('chn : chinese') || t.includes('chn: chinese');
+            });
+            if (chnOpt) {
+              click(chnOpt);
+              await pause(120, 260);
+              const afterPick = norm(('value' in field ? field.value : '') || '');
+              dbg(`tdac:nationality:picked=chn:after=\${afterPick}`);
+              return true;
+            }
+
+            dbg(`tdac:nationality:typed=\${norm(query)}:final=\${last}:pick=false`);
             return last.includes('chn');
           }
 
