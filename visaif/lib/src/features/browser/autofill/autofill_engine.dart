@@ -296,6 +296,23 @@ class AutofillEngine {
           return true;
         };
 
+        const typeByKeys = async (el, text) => {
+          const t = (text || '').toString();
+          el.focus();
+          el.value = '';
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          await pause(40, 110);
+          for (const ch of t) {
+            el.dispatchEvent(new KeyboardEvent('keydown', { key: ch, bubbles: true }));
+            el.dispatchEvent(new KeyboardEvent('keypress', { key: ch, bubbles: true }));
+            el.value = (el.value || '') + ch;
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            el.dispatchEvent(new KeyboardEvent('keyup', { key: ch, bubbles: true }));
+            await pause(20, 60);
+          }
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+        };
+
         const fillComboLike = async (field, value, mode = 'generic') => {
           const v = norm(value);
           click(field);
@@ -307,22 +324,16 @@ class AutofillEngine {
           }
 
           if ('value' in field) {
-            field.focus();
-            field.value = '';
-            field.dispatchEvent(new Event('input', { bubbles: true }));
-            await pause(40, 110);
-            for (const ch of query) {
-              field.value = (field.value || '') + ch;
-              field.dispatchEvent(new Event('input', { bubbles: true }));
-              await pause(15, 50);
-            }
-            field.dispatchEvent(new Event('change', { bubbles: true }));
+            await typeByKeys(field, query);
           }
 
           // User-requested behavior: for nationality, only type CHN and stop.
           if (mode === 'nationality') {
-            await sleep(950 + Math.floor(Math.random() * 250));
-            return true;
+            const immediate = norm(('value' in field ? field.value : '') || '');
+            await sleep(1000 + Math.floor(Math.random() * 250));
+            const delayed = norm(('value' in field ? field.value : '') || '');
+            dbg(`tdac:nationality:typed=\${norm(query)}:immediate=\${immediate}:delayed=\${delayed}`);
+            return delayed.includes('chn') || immediate.includes('chn');
           }
 
           await pause(120, 260);
