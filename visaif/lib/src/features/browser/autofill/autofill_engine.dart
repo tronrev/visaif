@@ -336,8 +336,24 @@ class AutofillEngine {
             await typeByKeys(field, query, mode !== 'nationality');
           }
 
+          const pickChnOption = async (prefix) => {
+            const options = Array.from(document.querySelectorAll('[role="option"], li, .mat-option, .v-list-item'))
+              .filter(isVisible)
+              .filter(el => norm(el.textContent || el.innerText).length > 0);
+            const chnOpt = options.find(el => {
+              const t = norm(el.textContent || el.innerText);
+              return t.startsWith('chn') || t.includes('chn : chinese') || t.includes('chn: chinese');
+            });
+            if (!chnOpt) return false;
+            click(chnOpt);
+            await pause(120, 260);
+            const afterPick = norm(('value' in field ? field.value : '') || '');
+            dbg(`tdac:\${prefix}:picked=chn:after=\${afterPick}`);
+            return true;
+          };
+
           // Nationality: type CHN, wait animation, then auto-click CHN option.
-          if (mode === 'nationality') {
+          if (mode === 'nationality' || mode === 'residenceCountry') {
             const attempts = [0, 260, 520, 900, 1200];
             let last = norm(('value' in field ? field.value : '') || '');
             for (const ms of attempts) {
@@ -346,28 +362,16 @@ class AutofillEngine {
               if (!now || now.length < 3) {
                 await typeByKeys(field, query, false);
                 now = norm(('value' in field ? field.value : '') || '');
-                dbg(`tdac:nationality:retype@\${ms}:\${now}`);
+                dbg(`tdac:\${mode}:retype@\${ms}:\${now}`);
               }
               last = now;
             }
 
             await sleep(950 + Math.floor(Math.random() * 250));
-            const options = Array.from(document.querySelectorAll('[role="option"], li, .mat-option, .v-list-item'))
-              .filter(isVisible)
-              .filter(el => norm(el.textContent || el.innerText).length > 0);
-            const chnOpt = options.find(el => {
-              const t = norm(el.textContent || el.innerText);
-              return t.startsWith('chn') || t.includes('chn : chinese') || t.includes('chn: chinese');
-            });
-            if (chnOpt) {
-              click(chnOpt);
-              await pause(120, 260);
-              const afterPick = norm(('value' in field ? field.value : '') || '');
-              dbg(`tdac:nationality:picked=chn:after=\${afterPick}`);
-              return true;
-            }
+            const picked = await pickChnOption(mode === 'nationality' ? 'nationality' : 'residenceCountry');
+            if (picked) return true;
 
-            dbg(`tdac:nationality:typed=\${norm(query)}:final=\${last}:pick=false`);
+            dbg(`tdac:\${mode}:typed=\${norm(query)}:final=\${last}:pick=false`);
             return last.includes('chn');
           }
 
