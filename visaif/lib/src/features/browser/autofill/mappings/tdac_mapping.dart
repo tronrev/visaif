@@ -24,9 +24,22 @@ class TdacFieldMapping {
   }
 
   static const selectors = <String, List<String>>{
-    'familyName': ['input[name*="family" i]', 'input[placeholder*="Family Name" i]'],
-    'firstName': ['input[name*="first" i]', 'input[placeholder*="First Name" i]'],
-    'middleName': ['input[name*="middle" i]', 'input[placeholder*="Middle Name" i]'],
+    'familyName': [
+      'input[name*="family" i]',
+      'input[id*="family" i]',
+      "input[placeholder*='Enter - if none.' i]",
+      'input[placeholder*="Family Name" i]',
+    ],
+    'firstName': [
+      'input[name*="first" i]',
+      'input[id*="first" i]',
+      'input[placeholder*="First Name" i]',
+    ],
+    'middleName': [
+      'input[name*="middle" i]',
+      'input[id*="middle" i]',
+      'input[placeholder*="Middle Name" i]',
+    ],
     'passportNo': ['input[name*="passport" i]', 'input[placeholder*="Passport" i]'],
     'nationality': ['input[name*="national" i]', '[role="combobox"][aria-label*="national" i]'],
     'birthYear': ['input[placeholder="yyyy"]', 'input[name*="year" i]'],

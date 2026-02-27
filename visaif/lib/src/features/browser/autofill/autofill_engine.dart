@@ -112,10 +112,10 @@ class AutofillEngine {
           return candidates[0].el;
         };
 
-        const findByAttrTokens = (tokens) => {
+        const findByAttrTokens = (tokens, allowUsed = false) => {
           const all = Array.from(document.querySelectorAll(inputSel))
             .filter(isVisible)
-            .filter(el => !used.has(keyOf(el)));
+            .filter(el => allowUsed || !used.has(keyOf(el)));
           const toks = (tokens || []).map(norm);
           return all.find(el => {
             const bag = norm([
@@ -128,12 +128,12 @@ class AutofillEngine {
           }) || null;
         };
 
-        const findField = (key) => {
+        const findField = (key, allowUsed = false) => {
           const cands = input.selectors[key] || [];
           for (const s of cands) {
             try {
               const all = Array.from(document.querySelectorAll(s)).filter(isVisible);
-              const pick = all.find(el => !used.has(keyOf(el)));
+              const pick = all.find(el => allowUsed || !used.has(keyOf(el)));
               if (pick) return pick;
             } catch(_) {}
           }
@@ -147,7 +147,7 @@ class AutofillEngine {
             residenceCountry: ['residence', 'country'],
             phoneNo: ['phone', 'mobile', 'tel'],
           };
-          const byAttr = findByAttrTokens(tokenMap[key] || []);
+          const byAttr = findByAttrTokens(tokenMap[key] || [], allowUsed);
           if (byAttr) return byAttr;
 
           return findByLabel(key);
@@ -178,7 +178,51 @@ class AutofillEngine {
         };
 
         dbg('tdac:start');
-        for (const key of Object.keys(input.values)) {
+        const orderedKeys = [
+          'familyName', 'firstName', 'middleName', 'passportNo',
+          'nationality', 'birthYear', 'birthMonth', 'birthDay',
+          'residenceCountry', 'phoneNo'
+        ];
+
+        const selectFromOptions = async (wantedTexts) => {
+          const wanted = (wantedTexts || []).map(norm).filter(Boolean);
+          const opts = Array.from(document.querySelectorAll('[role="option"], li, .v-list-item, .mat-option'))
+            .filter(isVisible)
+            .filter(el => norm(el.textContent || el.innerText).length > 0);
+          if (!opts.length) return false;
+          let pick = null;
+          for (const w of wanted) {
+            pick = opts.find(o => norm(o.textContent || o.innerText).includes(w));
+            if (pick) break;
+          }
+          if (!pick) pick = opts[0];
+          click(pick);
+          await pause(140, 280);
+          return true;
+        };
+
+        const fillComboLike = async (field, value) => {
+          const v = norm(value);
+          click(field);
+          await pause(120, 260);
+          if ('value' in field) {
+            field.focus();
+            field.value = '';
+            field.dispatchEvent(new Event('input', { bubbles: true }));
+            await pause(40, 110);
+            for (const ch of (value || '').toString()) {
+              field.value = (field.value || '') + ch;
+              field.dispatchEvent(new Event('input', { bubbles: true }));
+              await pause(15, 50);
+            }
+            field.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+          const wants = [v];
+          if (v.includes('chinese')) wants.push('china', 'chn', "people's republic of china");
+          return await selectFromOptions(wants);
+        };
+
+        for (const key of orderedKeys) {
           if (key === 'gender') continue;
           const val = input.values[key] ?? '';
           if (!val) continue;
@@ -192,7 +236,9 @@ class AutofillEngine {
           const k = keyOf(f);
           const tag = (f.tagName || '').toLowerCase();
           let ok = false;
-          if (tag === 'select') {
+          if (key === 'nationality' || key === 'residenceCountry') {
+            ok = await fillComboLike(f, val);
+          } else if (tag === 'select') {
             const opts = Array.from(f.options || []);
             const wanted = norm(val);
             const m = opts.find(o => norm(o.textContent).includes(wanted) || norm(o.value) === wanted);
@@ -206,6 +252,22 @@ class AutofillEngine {
           dbg(`tdac:\${key}:filled:\${ok}:\${tag}`);
           used.add(k);
           await pause(150, 340);
+        }
+
+        // post-fix: if familyName missing but middleName equals surname, move it
+        const fam = findField('familyName', true);
+        const mid = findField('middleName', true);
+        const surname = norm(input.values['familyName'] || '');
+        if (fam && mid && 'value' in fam && 'value' in mid) {
+          const fv = norm(fam.value || '');
+          const mv = norm(mid.value || '');
+          if (!fv && mv && mv === surname) {
+            await typeSlow(fam, input.values['familyName'] || '');
+            mid.value = '';
+            mid.dispatchEvent(new Event('input', { bubbles: true }));
+            mid.dispatchEvent(new Event('change', { bubbles: true }));
+            dbg('tdac:familyName:postfix_from_middle');
+          }
         }
 
         // gender radio by text
