@@ -31,6 +31,8 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
 
   String _selectedCountry = 'Thailand';
   String? _selectedSiteUrl;
+  String? _savedCountry;
+  String? _savedSiteUrl;
   InAppWebViewController? _controller;
   final _cookieStore = ProfileCookieStore();
   final _credentialStore = ProfileCredentialStore();
@@ -68,6 +70,8 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
     setState(() {
       _selectedCountry = country;
       _selectedSiteUrl = site;
+      _savedCountry = savedCountry;
+      _savedSiteUrl = savedSite;
       if (_selectedSiteUrl != null) {
         _urlCtrl.text = _selectedSiteUrl!;
         _current = Uri.tryParse(_selectedSiteUrl!) ?? _current;
@@ -88,7 +92,22 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
       await prefs.setString(_prefSite, _selectedSiteUrl!);
     }
     if (!mounted) return;
-    setState(() => _status = 'Saved startup bookmark');
+    setState(() {
+      _savedCountry = _selectedCountry;
+      _savedSiteUrl = _selectedSiteUrl;
+      _status = 'Saved startup bookmark';
+    });
+
+    if (!mounted) return;
+    final siteName = _countrySites[_selectedCountry]
+            ?.where((s) => s.url == _selectedSiteUrl)
+            .firstOrNull
+            ?.name ??
+        _selectedSiteUrl ??
+        'site';
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Set $siteName as homepage')),
+    );
   }
 
   @override
@@ -340,10 +359,19 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
             ),
           ),
           const SizedBox(width: 6),
-          OutlinedButton.icon(
+          IconButton(
             onPressed: _selectedSiteUrl == null ? null : _saveLauncherDefaults,
-            icon: const Icon(Icons.star_border),
-            label: const Text('Set startup'),
+            icon: Icon(
+              (_selectedCountry == _savedCountry &&
+                      _selectedSiteUrl == _savedSiteUrl)
+                  ? Icons.star
+                  : Icons.star_border,
+              color: (_selectedCountry == _savedCountry &&
+                      _selectedSiteUrl == _savedSiteUrl)
+                  ? Colors.amber
+                  : null,
+            ),
+            tooltip: 'Set as homepage',
           ),
         ],
       ),
