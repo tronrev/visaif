@@ -2,6 +2,19 @@ export default {
     async fetch(request, env, ctx) {
         const url = new URL(request.url);
 
+        // Serve macOS download
+        if (url.pathname === '/download/macos') {
+            const object = await env.BUCKET.get('visaif.zip');
+            if (object === null) {
+                return new Response('Object Not Found', { status: 404 });
+            }
+            const headers = new Headers();
+            object.writeHttpMetadata(headers);
+            headers.set('etag', object.httpEtag);
+            headers.set('Content-Disposition', 'attachment; filename="visaif.zip"');
+            return new Response(object.body, { headers });
+        }
+
         // Serve HTML
         if (url.pathname === '/' || url.pathname === '/index.html') {
             const html = `<!DOCTYPE html>
@@ -98,7 +111,7 @@ export default {
                             <strong>Google Play</strong>
                         </div>
                     </a>
-                    <a href="#" class="download-btn">
+                    <a href="/download/macos" class="download-btn">
                         <span class="icon">💻</span>
                         <div class="text">
                             <span>Download for</span>
