@@ -6,6 +6,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:visaif/src/features/browser/autofill/autofill_engine.dart';
+import 'package:visaif/src/features/browser/autofill/autofill_engine_ios.dart';
 import 'package:visaif/src/features/browser/cookie_store.dart';
 import 'package:visaif/src/features/browser/country_bookmarks.dart';
 import 'package:visaif/src/features/browser/credential_store.dart';
@@ -97,173 +98,175 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
     final active = profiles.where((p) => p.id == activeId).firstOrNull;
 
     return Scaffold(
-      body: Column(
-        children: [
-          _buildFavoritesBar(),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
-            child: Row(
-              children: [
-                IconButton(
-                  tooltip: 'Back',
-                  onPressed: _canGoBack ? () => _controller?.goBack() : null,
-                  icon: const Icon(Icons.arrow_back),
-                ),
-                IconButton(
-                  tooltip: 'Forward',
-                  onPressed:
-                      _canGoForward ? () => _controller?.goForward() : null,
-                  icon: const Icon(Icons.arrow_forward),
-                ),
-                IconButton(
-                  tooltip: 'Reload',
-                  onPressed: () => _controller?.reload(),
-                  icon: const Icon(Icons.refresh),
-                ),
-                Expanded(
-                  child: TextField(
-                    controller: _urlCtrl,
-                    decoration: const InputDecoration(
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                      hintText: 'Search or enter address',
-                    ),
-                    onSubmitted: (_) => _go(),
+      body: SafeArea(
+        child: Column(
+          children: [
+            _buildFavoritesBar(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+              child: Row(
+                children: [
+                  IconButton(
+                    tooltip: 'Back',
+                    onPressed: _canGoBack ? () => _controller?.goBack() : null,
+                    icon: const Icon(Icons.arrow_back),
                   ),
-                ),
-                const SizedBox(width: 6),
-                SizedBox(
-                  width: 210,
-                  child: DropdownButtonFormField<String>(
-                    initialValue: activeId,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                      labelText: 'Profile',
-                    ),
-                    items: [
-                      for (final p in profiles)
-                        DropdownMenuItem<String>(
-                          value: p.id,
-                          child: Text(
-                            p.displayName,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                    ],
-                    onChanged: (id) async {
-                      if (id == null) return;
-                      ref.read(activeProfileIdProvider.notifier).state = id;
-                      await _cookieStore.restoreFor(
-                          profileId: id, uri: _current);
-                      await _controller?.reload();
-                      setState(() => _status = 'Switched profile');
-                    },
+                  IconButton(
+                    tooltip: 'Forward',
+                    onPressed:
+                        _canGoForward ? () => _controller?.goForward() : null,
+                    icon: const Icon(Icons.arrow_forward),
                   ),
-                ),
-                const SizedBox(width: 6),
-                IconButton(
-                  tooltip: 'Create profile',
-                  onPressed: _createProfile,
-                  icon: const Icon(Icons.person_add_alt_1),
-                ),
-              ],
-            ),
-          ),
-          ListTile(
-            dense: true,
-            title: Text(active?.displayName ?? 'No active profile'),
-            subtitle: Text(_status),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Tooltip(
-                  message: 'Autofill debug',
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Text('Debug'),
-                      Switch(
-                        value: _autofillDebug,
-                        onChanged: (v) => setState(() => _autofillDebug = v),
+                  IconButton(
+                    tooltip: 'Reload',
+                    onPressed: () => _controller?.reload(),
+                    icon: const Icon(Icons.refresh),
+                  ),
+                  Expanded(
+                    child: TextField(
+                      controller: _urlCtrl,
+                      decoration: const InputDecoration(
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                        hintText: 'Search or enter address',
                       ),
-                    ],
-                  ),
-                ),
-                ElevatedButton.icon(
-                  onPressed: active == null ? null : () => _autoFill(active),
-                  icon: const Icon(Icons.auto_fix_high),
-                  label: const Text('Autofill'),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: !_launcherReady
-                ? const Center(child: CircularProgressIndicator())
-                : InAppWebView(
-                    initialSettings: InAppWebViewSettings(
-                      javaScriptEnabled: true,
-                      cacheEnabled: true,
-                      incognito: false,
-                      thirdPartyCookiesEnabled: true,
+                      onSubmitted: (_) => _go(),
                     ),
-                    initialUrlRequest: URLRequest(url: WebUri(_urlCtrl.text)),
-                    onWebViewCreated: (c) async {
-                      _controller = c;
-                      c.addJavaScriptHandler(
-                        handlerName: 'visaifCredentialsSubmit',
-                        callback: (args) async {
-                          if (args.isEmpty || args.first is! Map) return;
-                          final m = args.first as Map;
-                          await _onCredentialSubmitted(
-                            username: (m['username'] ?? '').toString(),
-                            password: (m['password'] ?? '').toString(),
-                            url: (m['url'] ?? '').toString(),
-                          );
-                        },
-                      );
-                      c.addJavaScriptHandler(
-                        handlerName: 'visaifTdacPhoneSubmit',
-                        callback: (args) async {
-                          if (args.isEmpty || args.first is! Map) return;
-                          final m = args.first as Map;
-                          await _onTdacPhoneSubmitted(
-                            phone: (m['phone'] ?? '').toString(),
-                            url: (m['url'] ?? '').toString(),
-                          );
-                        },
-                      );
-
-                      final id = ref.read(activeProfileIdProvider);
-                      if (id != null && _current.host.isNotEmpty) {
+                  ),
+                  const SizedBox(width: 6),
+                  SizedBox(
+                    width: 210,
+                    child: DropdownButtonFormField<String>(
+                      initialValue: activeId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                        labelText: 'Profile',
+                      ),
+                      items: [
+                        for (final p in profiles)
+                          DropdownMenuItem<String>(
+                            value: p.id,
+                            child: Text(
+                              p.displayName,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: (id) async {
+                        if (id == null) return;
+                        ref.read(activeProfileIdProvider.notifier).state = id;
                         await _cookieStore.restoreFor(
                             profileId: id, uri: _current);
-                      }
-                    },
-                    onLoadStop: (c, uri) async {
-                      if (uri != null) {
-                        _urlCtrl.text = uri.toString();
-                        final canBack = await c.canGoBack();
-                        final canForward = await c.canGoForward();
-                        setState(() {
-                          _current = uri;
-                          _canGoBack = canBack;
-                          _canGoForward = canForward;
-                        });
-                        if (activeId != null) {
-                          await _cookieStore.saveFor(
-                              profileId: activeId, uri: uri);
-                        }
-                        await _injectCredentialSubmitHook(c);
-                        await _injectTdacPhoneSubmitHook(c, uri);
-                        await _autofillLoginIfSaved(c, uri);
-                      }
-                    },
+                        await _controller?.reload();
+                        setState(() => _status = 'Switched profile');
+                      },
+                    ),
                   ),
-          ),
-        ],
+                  const SizedBox(width: 6),
+                  IconButton(
+                    tooltip: 'Create profile',
+                    onPressed: _createProfile,
+                    icon: const Icon(Icons.person_add_alt_1),
+                  ),
+                ],
+              ),
+            ),
+            ListTile(
+              dense: true,
+              title: Text(active?.displayName ?? 'No active profile'),
+              subtitle: Text(_status),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Tooltip(
+                    message: 'Autofill debug',
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text('Debug'),
+                        Switch(
+                          value: _autofillDebug,
+                          onChanged: (v) => setState(() => _autofillDebug = v),
+                        ),
+                      ],
+                    ),
+                  ),
+                  ElevatedButton.icon(
+                    onPressed: active == null ? null : () => _autoFill(active),
+                    icon: const Icon(Icons.auto_fix_high),
+                    label: const Text('Autofill'),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: !_launcherReady
+                  ? const Center(child: CircularProgressIndicator())
+                  : InAppWebView(
+                      initialSettings: InAppWebViewSettings(
+                        javaScriptEnabled: true,
+                        cacheEnabled: true,
+                        incognito: false,
+                        thirdPartyCookiesEnabled: true,
+                      ),
+                      initialUrlRequest: URLRequest(url: WebUri(_urlCtrl.text)),
+                      onWebViewCreated: (c) async {
+                        _controller = c;
+                        c.addJavaScriptHandler(
+                          handlerName: 'visaifCredentialsSubmit',
+                          callback: (args) async {
+                            if (args.isEmpty || args.first is! Map) return;
+                            final m = args.first as Map;
+                            await _onCredentialSubmitted(
+                              username: (m['username'] ?? '').toString(),
+                              password: (m['password'] ?? '').toString(),
+                              url: (m['url'] ?? '').toString(),
+                            );
+                          },
+                        );
+                        c.addJavaScriptHandler(
+                          handlerName: 'visaifTdacPhoneSubmit',
+                          callback: (args) async {
+                            if (args.isEmpty || args.first is! Map) return;
+                            final m = args.first as Map;
+                            await _onTdacPhoneSubmitted(
+                              phone: (m['phone'] ?? '').toString(),
+                              url: (m['url'] ?? '').toString(),
+                            );
+                          },
+                        );
+
+                        final id = ref.read(activeProfileIdProvider);
+                        if (id != null && _current.host.isNotEmpty) {
+                          await _cookieStore.restoreFor(
+                              profileId: id, uri: _current);
+                        }
+                      },
+                      onLoadStop: (c, uri) async {
+                        if (uri != null) {
+                          _urlCtrl.text = uri.toString();
+                          final canBack = await c.canGoBack();
+                          final canForward = await c.canGoForward();
+                          setState(() {
+                            _current = uri;
+                            _canGoBack = canBack;
+                            _canGoForward = canForward;
+                          });
+                          if (activeId != null) {
+                            await _cookieStore.saveFor(
+                                profileId: activeId, uri: uri);
+                          }
+                          await _injectCredentialSubmitHook(c);
+                          await _injectTdacPhoneSubmitHook(c, uri);
+                          await _autofillLoginIfSaved(c, uri);
+                        }
+                      },
+                    ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -373,12 +376,21 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
     if (c == null) return;
 
     setState(() => _status = 'Autofilling ${_current.host}...');
-    final result = await AutofillEngine().fill(
-      controller: c,
-      uri: _current,
-      profile: profile,
-      debug: _autofillDebug,
-    );
+
+    final isIos = Theme.of(context).platform == TargetPlatform.iOS;
+    final result = isIos
+        ? await AutofillEngineIos().fill(
+            controller: c,
+            uri: _current,
+            profile: profile,
+            debug: _autofillDebug,
+          )
+        : await AutofillEngine().fill(
+            controller: c,
+            uri: _current,
+            profile: profile,
+            debug: _autofillDebug,
+          );
     setState(() => _status =
         'Autofill ${result.siteId}: ${result.successCount} ok, ${result.failCount} failed');
 
