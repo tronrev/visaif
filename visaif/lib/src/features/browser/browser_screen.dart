@@ -238,7 +238,8 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
 
                       final id = ref.read(activeProfileIdProvider);
                       if (id != null && _current.host.isNotEmpty) {
-                        await _cookieStore.restoreFor(profileId: id, uri: _current);
+                        await _cookieStore.restoreFor(
+                            profileId: id, uri: _current);
                       }
                     },
                     onLoadStop: (c, uri) async {
@@ -252,7 +253,8 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                           _canGoForward = canForward;
                         });
                         if (activeId != null) {
-                          await _cookieStore.saveFor(profileId: activeId, uri: uri);
+                          await _cookieStore.saveFor(
+                              profileId: activeId, uri: uri);
                         }
                         await _injectCredentialSubmitHook(c);
                         await _injectTdacPhoneSubmitHook(c, uri);
@@ -284,7 +286,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
       color: Colors.blueGrey.withValues(alpha: 0.06),
       child: Row(
         children: [
-          const Icon(Icons.bookmarks_outlined, size: 18),
+          Image.asset('assets/logo.png', width: 24, height: 24),
           const SizedBox(width: 8),
           SizedBox(
             width: 170,
@@ -324,7 +326,9 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
               ),
               items: [
                 for (final s in sites)
-                  DropdownMenuItem(value: s.url, child: Text(s.name, overflow: TextOverflow.ellipsis)),
+                  DropdownMenuItem(
+                      value: s.url,
+                      child: Text(s.name, overflow: TextOverflow.ellipsis)),
               ],
               onChanged: (v) async {
                 setState(() => _selectedSiteUrl = v);
@@ -537,7 +541,8 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
     final profileId = ref.read(activeProfileIdProvider);
     if (profileId == null || !_looksLikeLoginPage(uri)) return;
 
-    final cred = await _credentialStore.read(profileId: profileId, host: uri.host);
+    final cred =
+        await _credentialStore.read(profileId: profileId, host: uri.host);
     if (cred == null) return;
 
     final payloadUser = jsonEncode(cred.username);
@@ -576,7 +581,8 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
     try {
       final ok = await c.evaluateJavascript(source: js);
       if (ok == true) {
-        setState(() => _status = 'Autofilled saved credentials for ${uri.host}');
+        setState(
+            () => _status = 'Autofilled saved credentials for ${uri.host}');
       }
     } catch (_) {}
   }
@@ -637,7 +643,8 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
     );
 
     if (!mounted) return;
-    setState(() => _status = 'Saved credentials for ${uri.host} in current profile');
+    setState(
+        () => _status = 'Saved credentials for ${uri.host} in current profile');
   }
 
   Future<void> _onTdacPhoneSubmitted({
