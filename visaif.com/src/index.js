@@ -1,10 +1,10 @@
 export default {
-  async fetch(request, env, ctx) {
-    const url = new URL(request.url);
-    
-    // Serve HTML
-    if (url.pathname === '/' || url.pathname === '/index.html') {
-      const html = `<!DOCTYPE html>
+    async fetch(request, env, ctx) {
+        const url = new URL(request.url);
+
+        // Serve HTML
+        if (url.pathname === '/' || url.pathname === '/index.html') {
+            const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
@@ -141,14 +141,14 @@ export default {
     <script src="/script.js"></script>
 </body>
 </html>`;
-      return new Response(html, {
-        headers: { 'content-type': 'text/html;charset=UTF-8' },
-      });
-    }
+            return new Response(html, {
+                headers: { 'content-type': 'text/html;charset=UTF-8' },
+            });
+        }
 
-    // Serve CSS
-    if (url.pathname === '/style.css') {
-      const css = \`:root {
+        // Serve CSS
+        if (url.pathname === '/style.css') {
+            const css = `:root {
     --primary: #6366f1;
     --primary-dark: #4f46e5;
     --secondary: #ec4899;
@@ -515,20 +515,20 @@ footer {
     .download-card { padding: 3rem 1.5rem; }
     .download-card h2 { font-size: 2.5rem; }
 }
-\`;
-      return new Response(css, {
-        headers: { 'content-type': 'text/css;charset=UTF-8' },
-      });
-    }
+`;
+            return new Response(css, {
+                headers: { 'content-type': 'text/css;charset=UTF-8' },
+            });
+        }
 
-    // Serve JS
-    if (url.pathname === '/script.js') {
-      const js = \`console.log('Visaif landing page loaded');\`;
-      return new Response(js, {
-        headers: { 'content-type': 'application/javascript;charset=UTF-8' },
-      });
-    }
+        // Serve JS
+        if (url.pathname === '/script.js') {
+            const js = `console.log('Visaif landing page loaded');`;
+            return new Response(js, {
+                headers: { 'content-type': 'application/javascript;charset=UTF-8' },
+            });
+        }
 
-    return new Response('Not Found', { status: 404 });
-  },
+        return new Response('Not Found', { status: 404 });
+    },
 };
