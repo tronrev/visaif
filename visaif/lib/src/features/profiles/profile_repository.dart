@@ -23,6 +23,7 @@ class InMemoryProfileRepository implements ProfileRepository {
       sex: 'Female',
       dateOfBirthIso: '1961-07-16',
       placeOfBirth: 'HUBEI',
+      placeOfIssue: 'HUBEI',
       issueDateIso: '2025-04-08',
       expiryDateIso: '2035-04-07',
       phone: null,
@@ -44,6 +45,7 @@ class InMemoryProfileRepository implements ProfileRepository {
       sex: profile.sex,
       dateOfBirthIso: profile.dateOfBirthIso,
       placeOfBirth: profile.placeOfBirth,
+      placeOfIssue: profile.placeOfIssue,
       issueDateIso: profile.issueDateIso,
       expiryDateIso: profile.expiryDateIso,
       phone: profile.phone,
@@ -75,7 +77,8 @@ class InMemoryProfileRepository implements ProfileRepository {
     if (idx < 0) return;
 
     final p = _profiles[idx];
-    final existing = p.phoneNumbers.map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+    final existing =
+        p.phoneNumbers.map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
     if (existing.contains(normalized)) return;
 
     final updated = PassportProfile(
@@ -89,6 +92,7 @@ class InMemoryProfileRepository implements ProfileRepository {
       sex: p.sex,
       dateOfBirthIso: p.dateOfBirthIso,
       placeOfBirth: p.placeOfBirth,
+      placeOfIssue: p.placeOfIssue,
       issueDateIso: p.issueDateIso,
       expiryDateIso: p.expiryDateIso,
       phone: p.phone,

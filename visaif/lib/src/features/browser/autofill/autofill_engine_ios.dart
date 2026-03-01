@@ -347,7 +347,7 @@ class AutofillEngineIos {
         const orderedKeys = [
           'familyName', 'firstName', 'middleName', 'passportNo',
           'birthYear', 'birthMonth', 'birthDay', 'gender',
-          'residenceCountry', 'phoneNo', 'nationality', 'visaNo', 'occupation'
+          'residenceCountry', 'province', 'phoneNo', 'nationality', 'visaNo', 'occupation'
         ];
 
         const selectFromOptions = async (wantedTexts) => {
@@ -367,11 +367,23 @@ class AutofillEngineIos {
 
         const fillComboLike = async (field, value, mode = 'generic') => {
           const v = norm(value);
+          
+          // Wait up to 5s for the field to be enabled (important for Province)
+          let enabled = !field.disabled && !field.hasAttribute('disabled');
+          if (!enabled) {
+            dbg(`tdac:combo:waiting_for_enabled:\${mode}`);
+            for (let i = 0; i < 10; i++) {
+              await sleep(500);
+              enabled = !field.disabled && !field.hasAttribute('disabled');
+              if (enabled) break;
+            }
+          }
+
           click(field);
           await pause(250, 450);
 
           let query = (value || '').toString();
-          if ((mode === 'nationality' || mode === 'residenceCountry') && (v.includes('chinese') || v === 'chn')) {
+          if ((mode === 'nationality' || mode === 'residenceCountry' || mode === 'province') && (v.includes('chinese') || v === 'chn')) {
             query = 'CHN';
           }
 
@@ -392,12 +404,13 @@ class AutofillEngineIos {
             return true;
           };
 
-          if (mode === 'nationality' || mode === 'residenceCountry') {
-            const attempts = [400, 800, 1200, 1800, 2500];
+          if (mode === 'nationality' || mode === 'residenceCountry' || mode === 'province') {
+            const attempts = [0, 500, 1000, 2000, 3000];
             for (const ms of attempts) {
               if (ms > 0) await sleep(ms);
+              // types only if not already filled (smartly checked inside typeByKeys)
+              await typeByKeys(field, query, false); 
               if (await pickChnOption()) return true;
-              await typeByKeys(field, query, false);
             }
           }
 

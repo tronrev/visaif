@@ -21,6 +21,7 @@ class TdacFieldMapping {
       'birthDay': d,
       'gender': p.sex,
       'residenceCountry': p.nationality,
+      'province': p.placeOfIssue ?? p.placeOfBirth ?? '',
       'phoneNo': phone,
     };
   }
@@ -68,6 +69,11 @@ class TdacFieldMapping {
       'input[name*="country" i]',
       'input[placeholder*="Country" i]'
     ],
+    'province': [
+      'input[id*="mat-input-27" i]',
+      'input[placeholder*="Select or enter" i]',
+      '[sit-validate-input="cityRes"] input',
+    ],
   };
 
   static const labels = <String, List<String>>{
@@ -81,6 +87,7 @@ class TdacFieldMapping {
     'birthDay': ['Date of Birth', 'Day of Birth'],
     'gender': ['Gender'],
     'residenceCountry': ['Country/Territory of Residence'],
+    'province': ['Province', 'State'],
     'phoneNo': ['Phone No.'],
   };
 }
