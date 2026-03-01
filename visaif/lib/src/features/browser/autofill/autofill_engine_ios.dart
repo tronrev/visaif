@@ -59,13 +59,6 @@ class AutofillEngineIos {
         const pause = async (a=140,b=360) => await sleep(Math.floor(a + Math.random() * (b-a+1)));
         const used = new Set();
         const bound = {};
-        const keyOf = (el) => {
-          if (!el) return '';
-          const id = el.id || '';
-          const name = el.name || '';
-          const ph = el.placeholder || '';
-          return [el.tagName, id, name, ph].join('|');
-        };
 
         const isVisible = (el) => {
           if (!el) return false;
@@ -88,7 +81,7 @@ class AutofillEngineIos {
 
         const inputSel = 'input,textarea,select,[role="combobox"],[role="textbox"]';
 
-        const findFieldNearLabelText = (labelText) => {
+        const findFieldNearLabelText = (labelText, exact = false) => {
           const tWanted = norm(labelText || '');
           if (!tWanted) return null;
           const labels = Array.from(document.querySelectorAll('label,span,div')).filter(isVisible);
@@ -96,14 +89,15 @@ class AutofillEngineIos {
           let best = null;
           for (const l of labels) {
             const t = norm(l.textContent || l.innerText);
-            if (!t || !t.includes(tWanted) || t.length > 120) continue;
+            if (!t || (exact ? t !== tWanted : !t.includes(tWanted)) || t.length > 120) continue;
             const lr = l.getBoundingClientRect();
             for (const el of allInputs) {
               const r = el.getBoundingClientRect();
               const dx = (r.left + r.width / 2) - (lr.left + lr.width / 2);
               const dy = Math.abs((r.top + r.height / 2) - (lr.top + lr.height / 2));
-              const penalty = (dx < -20 ? 300 : 0);
-              const score = Math.abs(dx) + dy * 2 + penalty;
+              // Prioritize fields roughly below or to the right of the label
+              const penalty = (dx < -20 || dy > 80 ? 500 : 0);
+              const score = Math.abs(dx) + dy * 1.5 + penalty;
               if (!best || score < best.score) best = { el, score };
             }
           }
@@ -117,7 +111,7 @@ class AutofillEngineIos {
           const labels = Array.from(document.querySelectorAll('label,span,div')).filter(isVisible);
           const allInputs = Array.from(document.querySelectorAll(inputSel))
             .filter(isUsableField)
-            .filter(el => !used.has(keyOf(el)));
+            .filter(el => !used.has(el));
           if (!allInputs.length) return null;
 
           const candidates = [];
@@ -150,7 +144,7 @@ class AutofillEngineIos {
         const findByAttrTokens = (tokens, allowUsed = false) => {
           const all = Array.from(document.querySelectorAll(inputSel))
             .filter(isUsableField)
-            .filter(el => allowUsed || !used.has(keyOf(el)));
+            .filter(el => allowUsed || !used.has(el));
           const toks = (tokens || []).map(norm);
           return all.find(el => {
             const bag = norm([
@@ -168,7 +162,7 @@ class AutofillEngineIos {
           for (const s of cands) {
             try {
               const all = Array.from(document.querySelectorAll(s)).filter(isUsableField);
-              const pick = all.find(el => allowUsed || !used.has(keyOf(el)));
+              const pick = all.find(el => allowUsed || !used.has(el));
               if (pick) return pick;
             } catch(_) {}
           }
@@ -192,33 +186,33 @@ class AutofillEngineIos {
           if (key === 'familyName') {
             const byPlaceholder = Array.from(document.querySelectorAll('input'))
               .filter(isUsableField)
-              .filter(el => !used.has(keyOf(el)))
+              .filter(el => !used.has(el))
               .find(el => norm(el.getAttribute('placeholder') || '').includes('if none'));
             if (byPlaceholder) return byPlaceholder;
 
             const byLabel = findFieldNearLabelText('Family Name');
-            if (byLabel && !used.has(keyOf(byLabel))) return byLabel;
+            if (byLabel && !used.has(byLabel)) return byLabel;
           }
 
           if (key === 'middleName') {
             const byLabel = findFieldNearLabelText('Middle Name');
-            if (byLabel && !used.has(keyOf(byLabel))) return byLabel;
+            if (byLabel && !used.has(byLabel)) return byLabel;
           }
 
           if (key === 'firstName') {
-            const byLabel = findFieldNearLabelText('First Name');
-            if (byLabel && !used.has(keyOf(byLabel))) return byLabel;
+            const middle = findFieldNearLabelText('Middle Name');
+            const byLabel = findFieldNearLabelText('First Name', true) || findFieldNearLabelText('First Name');
+            if (byLabel && !used.has(byLabel) && byLabel !== middle) return byLabel;
           }
 
           if (key === 'passportNo') {
             const middleField = findFieldNearLabelText('Middle Name');
-            const middleKey = middleField ? keyOf(middleField) : '';
 
             const byLabel = findFieldNearLabelText('Passport No');
-            if (byLabel && !used.has(keyOf(byLabel)) && keyOf(byLabel) !== middleKey) return byLabel;
+            if (byLabel && !used.has(byLabel) && byLabel !== middleField) return byLabel;
 
             const byPassportAttr = findByAttrTokens(['passport', 'passport no', 'passportno'], false);
-            if (byPassportAttr && keyOf(byPassportAttr) !== middleKey) return byPassportAttr;
+            if (byPassportAttr && byPassportAttr !== middleField) return byPassportAttr;
           }
 
           if (key === 'nationality') {
@@ -226,23 +220,18 @@ class AutofillEngineIos {
             const first = findFieldNearLabelText('First Name');
             const middle = findFieldNearLabelText('Middle Name');
             const passport = findFieldNearLabelText('Passport No');
-            const blocked = new Set([
-              family ? keyOf(family) : '',
-              first ? keyOf(first) : '',
-              middle ? keyOf(middle) : '',
-              passport ? keyOf(passport) : '',
-            ]);
+            const blocked = new Set([family, first, middle, passport].filter(Boolean));
 
             const byLabel = findFieldNearLabelText('Nationality/Citizenship') || findFieldNearLabelText('Nationality');
-            if (byLabel && !used.has(keyOf(byLabel)) && !blocked.has(keyOf(byLabel))) return byLabel;
+            if (byLabel && !used.has(byLabel) && !blocked.has(byLabel)) return byLabel;
 
             const byAttr = findByAttrTokens(['nationality', 'citizenship', 'country'], false);
-            if (byAttr && !blocked.has(keyOf(byAttr))) return byAttr;
+            if (byAttr && !blocked.has(byAttr)) return byAttr;
           }
 
           if (key === 'residenceCountry') {
             const byLabel = findFieldNearLabelText('Country/Territory of Residence');
-            if (byLabel && !used.has(keyOf(byLabel))) return byLabel;
+            if (byLabel && !used.has(byLabel)) return byLabel;
           }
 
           return findField(key);
@@ -337,19 +326,18 @@ class AutofillEngineIos {
           };
 
           if (mode === 'nationality' || mode === 'residenceCountry') {
-            const attempts = [0, 400, 800, 1500];
+            const attempts = [0, 400, 800, 1200, 1800, 2500];
             let last = norm(('value' in field ? field.value : '') || '');
             for (const ms of attempts) {
               if (ms > 0) await sleep(ms);
               let now = norm(('value' in field ? field.value : '') || '');
-              if (!now || now.length < 3) {
-                await typeByKeys(field, query, true);
-                now = norm(('value' in field ? field.value : '') || '');
-              }
               
               const picked = await pickChnOption(mode);
               if (picked) return true;
-              last = now;
+
+              if (!now || now.length < 3) {
+                  await typeByKeys(field, query, false); // Don't blur yet
+              }
             }
 
             dbg(`tdac:\${mode}:typed=\${norm(query)}:final=\${last}:pick=false`);
@@ -409,7 +397,6 @@ class AutofillEngineIos {
             continue;
           }
 
-          let k = keyOf(f);
           const tag = (f.tagName || '').toLowerCase();
           let ok = false;
           
@@ -428,7 +415,7 @@ class AutofillEngineIos {
           }
           
           out.push({ key, ok, note: 'filled' });
-          used.add(k);
+          used.add(f);
           await pause(200, 450);
         }
 
