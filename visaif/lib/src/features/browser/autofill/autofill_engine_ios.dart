@@ -417,25 +417,51 @@ class AutofillEngineIos {
 
             if (key === 'gender') {
               const g = norm(val);
-              const female = g.includes('female') || g === 'f';
-              const genderLabel = findFieldNearLabelText('Gender');
-              const genderBlock = (genderLabel?.closest('div,td,section,form') || document.body);
-              let radios = Array.from(genderBlock.querySelectorAll('input[type="radio"]'));
-              if (!radios.length) radios = Array.from(document.querySelectorAll('input[type="radio"]'));
+              const isFemale = g.includes('female') || g === 'f';
+              dbg(`tdac:gender:looking_for:\${isFemale ? 'female' : 'male'}`);
 
+              // 1. Try to find the specific container first
+              const container = document.querySelector('[sit-validate-input="gender"]');
+              const searchRoot = container || document;
+              
+              const allRadios = Array.from(searchRoot.querySelectorAll('input[type="radio"], mat-radio-button, .mat-mdc-radio-button')).filter(isVisible);
               let targetRadio = null;
-              dbg(`tdac:gender:looking_for:\${female ? 'female' : 'male'}`);
-              for (const r of radios) {
+
+              for (const r of allRadios) {
                 const host = r.closest('mat-radio-button, .mat-radio-button, .mat-mdc-radio-button, label, div') || r.parentElement;
                 const txt = norm(host?.textContent || host?.innerText || '');
-                if (!txt) continue;
-                if (female && txt.includes('female')) { targetRadio = r; break; }
-                if (!female && txt.includes('male')) { targetRadio = r; break; }
+                
+                // Explicitly check for MALE vs FEMALE to avoid partial matches
+                if (isFemale && txt.includes('female')) { targetRadio = r; break; }
+                if (!isFemale && txt.includes('male') && !txt.includes('female')) { targetRadio = r; break; }
+                
+                // Fallback to attributes if text doesn't work
+                const id = norm(r.getAttribute('id') || '');
+                const valAttr = norm(r.getAttribute('value') || '');
+                if (isFemale && (valAttr.includes('female') || id.includes('female'))) { targetRadio = r; break; }
+                if (!isFemale && (valAttr.includes('male') || id.includes('male')) && !valAttr.includes('female') && !id.includes('female')) { targetRadio = r; break; }
               }
-              
+
               if (targetRadio) {
+                // 2. Find the native input inside the mat-radio-button or the targetRadio itself
+                const nativeInput = (targetRadio.tagName.toLowerCase() === 'input' && targetRadio.type === 'radio') 
+                  ? targetRadio 
+                  : targetRadio.querySelector('input[type="radio"]');
+                
+                // 3. Find the best element to click: the mat-radio-button or similar
                 const clickable = targetRadio.closest('mat-radio-button, .mat-radio-button, .mat-mdc-radio-button, label, div') || targetRadio;
+                
+                dbg(`tdac:gender:found_clicking:\${targetRadio.tagName} id=\${targetRadio.id}`);
+                
+                // 4. Click the wrapper and the native input
                 click(clickable);
+                if (nativeInput) {
+                  nativeInput.checked = true;
+                  nativeInput.dispatchEvent(new Event('input', { bubbles: true }));
+                  nativeInput.dispatchEvent(new Event('change', { bubbles: true }));
+                  if (nativeInput !== clickable) click(nativeInput);
+                }
+                
                 await pause(150, 300);
                 out.push({ key, ok: true, note: 'filled' });
                 dbg(`tdac:filled:gender ok=true`);
@@ -443,7 +469,6 @@ class AutofillEngineIos {
                 out.push({ key, ok: false, note: 'radio_not_found' });
                 dbg(`tdac:gender:radio_not_found`);
               }
-              used.add(genderLabel);
               continue;
             }
 
