@@ -84,7 +84,8 @@ class AutofillEngineIos {
         const findFieldNearLabelText = (labelText, exact = false) => {
           const tWanted = norm(labelText || '');
           if (!tWanted) return null;
-          const labels = Array.from(document.querySelectorAll('label,span,div')).filter(isVisible);
+          // iOS FIX: Expand label search to include mat-label and other framework-specific wrappers
+          const labels = Array.from(document.querySelectorAll('label,span,div,mat-label,.mat-mdc-floating-label,p,b')).filter(isVisible);
           const allInputs = Array.from(document.querySelectorAll(inputSel)).filter(isUsableField);
           let best = null;
           for (const l of labels) {
@@ -195,13 +196,16 @@ class AutofillEngineIos {
           }
 
           if (key === 'middleName') {
-            const byLabel = findFieldNearLabelText('Middle Name');
+            const byLabel = findFieldNearLabelText('Middle Name') || findFieldNearLabelText('Other Name');
             if (byLabel && !used.has(byLabel)) return byLabel;
           }
-
+          
           if (key === 'firstName') {
-            const middle = findFieldNearLabelText('Middle Name');
-            const byLabel = findFieldNearLabelText('First Name', true) || findFieldNearLabelText('First Name');
+            const middle = findFieldNearLabelText('Middle Name') || findFieldNearLabelText('Other Name');
+            const byLabel = findFieldNearLabelText('First Name', true) || 
+                            findFieldNearLabelText('Given Name', true) ||
+                            findFieldNearLabelText('First Name') ||
+                            findFieldNearLabelText('Given Name');
             if (byLabel && !used.has(byLabel) && byLabel !== middle) return byLabel;
           }
 
@@ -317,7 +321,7 @@ class AutofillEngineIos {
             // Aggressive search for CHN
             const chnOpt = options.find(el => {
               const t = norm(el.textContent || el.innerText);
-              return t.startsWith('chn') || t.includes('chn : chinese') || t.includes('chn: chinese') || t === 'chn';
+              return t === 'chn' || t.startsWith('chn ') || t.includes('chn : chinese') || t.includes('chn: chinese') || t.includes('china') || t.includes('chinese');
             });
             if (!chnOpt) return false;
             click(chnOpt);
