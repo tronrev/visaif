@@ -346,7 +346,7 @@ class AutofillEngine {
         const orderedKeys = [
           'familyName', 'firstName', 'middleName', 'passportNo',
           'birthYear', 'birthMonth', 'birthDay', 'gender',
-          'residenceCountry', 'province', 'phoneNo', 'nationality', 'visaNo', 'occupation'
+          'residenceCountry', 'phoneNo', 'nationality', 'province', 'visaNo', 'occupation'
         ];
 
         const selectFromOptions = async (wantedTexts) => {
