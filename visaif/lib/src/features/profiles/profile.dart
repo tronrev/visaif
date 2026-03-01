@@ -10,6 +10,7 @@ class PassportProfile {
     required this.sex,
     required this.dateOfBirthIso,
     this.placeOfBirth,
+    this.placeOfIssue,
     this.issueDateIso,
     required this.expiryDateIso,
     this.phone,
@@ -27,6 +28,7 @@ class PassportProfile {
   final String sex;
   final String dateOfBirthIso;
   final String? placeOfBirth;
+  final String? placeOfIssue;
   final String? issueDateIso;
   final String expiryDateIso;
   final String? phone;
