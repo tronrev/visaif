@@ -52,7 +52,7 @@ class AutofillEngine {
             (b.getAttribute('disabled') === 'true' && b.textContent.includes('Retrieve'))
           );
 
-          for (let attempt=0; attempt<10; attempt++) {
+          for (let attempt=0; attempt<20; attempt++) {
             const btn = findBtn();
             if (btn) {
               dbg('tdac:hijack:found_button');
@@ -67,13 +67,18 @@ class AutofillEngine {
                 e.preventDefault(); e.stopPropagation();
                 dbg('tdac:hijack:clicked_calling_native');
                 try {
-                  window.flutter_inappwebview.callHandler('visaifTdacTriggerAutofill');
+                  if (window.flutter_inappwebview && window.flutter_inappwebview.callHandler) {
+                    window.flutter_inappwebview.callHandler('visaifTdacTriggerAutofill');
+                  } else {
+                    dbg('tdac:hijack:handler_missing');
+                  }
                 } catch(err) { dbg(`tdac:hijack:callback_error: \${err}`); }
               });
               window.__visaifTdacButtonHijacked = true;
               dbg('tdac:hijack:success');
               break;
             }
+            if (attempt % 5 === 0) dbg(`tdac:hijack:waiting_attempt:\${attempt}`);
             await sleep(1000);
           }
         } catch(e) { dbg(`tdac:hijack_error: \${e.message}`); }
@@ -418,6 +423,7 @@ class AutofillEngine {
               if (!radios.length) radios = Array.from(document.querySelectorAll('input[type="radio"]'));
 
               let targetRadio = null;
+              dbg(`tdac:gender:looking_for:\${female ? 'female' : 'male'}`);
               for (const r of radios) {
                 const host = r.closest('mat-radio-button, .mat-radio-button, .mat-mdc-radio-button, label, div') || r.parentElement;
                 const txt = norm(host?.textContent || host?.innerText || '');
@@ -430,7 +436,13 @@ class AutofillEngine {
                 const clickable = targetRadio.closest('mat-radio-button, .mat-radio-button, .mat-mdc-radio-button, label, div') || targetRadio;
                 click(clickable);
                 await pause(150, 300);
+                out.push({ key, ok: true, note: 'filled' });
+                dbg(`tdac:filled:gender ok=true`);
+              } else {
+                out.push({ key, ok: false, note: 'radio_not_found' });
+                dbg(`tdac:gender:radio_not_found`);
               }
+              used.add(genderLabel);
               continue;
             }
 

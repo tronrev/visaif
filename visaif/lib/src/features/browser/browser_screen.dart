@@ -299,9 +299,11 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                           await _injectCredentialSubmitHook(c);
                           await _injectTdacPhoneSubmitHook(c, uri);
                           if (_looksLikeTdacArrival(uri) && active != null) {
-                            final isIos = Theme.of(context).platform ==
-                                TargetPlatform.iOS;
-                            if (isIos) {
+                            final platform = Theme.of(context).platform;
+                            final useIosEngine =
+                                platform == TargetPlatform.iOS ||
+                                    platform == TargetPlatform.macOS;
+                            if (useIosEngine) {
                               await AutofillEngineIos().injectTdacButtonHijack(
                                 c,
                                 debug: _autofillDebug,
@@ -439,8 +441,10 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
 
     setState(() => _status = 'Autofilling ${_current.host}...');
 
-    final isIos = Theme.of(context).platform == TargetPlatform.iOS;
-    final result = isIos
+    final platform = Theme.of(context).platform;
+    final useIosEngine =
+        platform == TargetPlatform.iOS || platform == TargetPlatform.macOS;
+    final result = useIosEngine
         ? await AutofillEngineIos().fill(
             controller: c,
             uri: _current,
