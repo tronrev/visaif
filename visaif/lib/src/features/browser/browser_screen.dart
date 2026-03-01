@@ -257,6 +257,25 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                           },
                         );
 
+                        c.addJavaScriptHandler(
+                          handlerName: 'visaifTdacTriggerAutofill',
+                          callback: (args) async {
+                            debugPrint(
+                                'Visaif: Received visaifTdacTriggerAutofill from JS');
+                            final profiles = ref.read(profilesProvider);
+                            final activeId = ref.read(activeProfileIdProvider);
+                            final active = profiles
+                                .where((p) => p.id == activeId)
+                                .firstOrNull;
+                            if (active != null) {
+                              await _autoFill(active);
+                            } else {
+                              debugPrint(
+                                  'Visaif: visaifTdacTriggerAutofill failed: active profile is null');
+                            }
+                          },
+                        );
+
                         final id = ref.read(activeProfileIdProvider);
                         if (id != null && _current.host.isNotEmpty) {
                           await _cookieStore.restoreFor(
@@ -279,6 +298,23 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                           }
                           await _injectCredentialSubmitHook(c);
                           await _injectTdacPhoneSubmitHook(c, uri);
+                          if (_looksLikeTdacArrival(uri) && active != null) {
+                            final platform = Theme.of(context).platform;
+                            final useIosEngine =
+                                platform == TargetPlatform.iOS ||
+                                    platform == TargetPlatform.macOS;
+                            if (useIosEngine) {
+                              await AutofillEngineIos().injectTdacButtonHijack(
+                                c,
+                                debug: _autofillDebug,
+                              );
+                            } else {
+                              await AutofillEngine().injectTdacButtonHijack(
+                                c,
+                                debug: _autofillDebug,
+                              );
+                            }
+                          }
                           await _autofillLoginIfSaved(c, uri);
                         }
                       },
@@ -405,8 +441,10 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
 
     setState(() => _status = 'Autofilling ${_current.host}...');
 
-    final isIos = Theme.of(context).platform == TargetPlatform.iOS;
-    final result = isIos
+    final platform = Theme.of(context).platform;
+    final useIosEngine =
+        platform == TargetPlatform.iOS || platform == TargetPlatform.macOS;
+    final result = useIosEngine
         ? await AutofillEngineIos().fill(
             controller: c,
             uri: _current,

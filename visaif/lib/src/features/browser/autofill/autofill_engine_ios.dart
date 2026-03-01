@@ -27,6 +27,70 @@ class AutofillEngineIos {
     }
   }
 
+  Future<void> injectTdacButtonHijack(
+    InAppWebViewController controller, {
+    bool debug = false,
+  }) async {
+    final payload = jsonEncode({
+      'debug': debug,
+    });
+
+    final js = '''
+      (async () => {
+        if (window.__visaifTdacButtonHijacked) return;
+        
+        const input = $payload;
+        const dbg = (msg) => {
+          if (!input.debug) return;
+          console.log(`[Visaif-Hijack] \${msg}`);
+        };
+
+        const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+        
+        try {
+          const findBtn = () => Array.from(document.querySelectorAll('button')).find(b => 
+            b.textContent.includes('Retrieve with Passport') || 
+            (b.getAttribute('disabled') === 'true' && b.textContent.includes('Retrieve'))
+          );
+
+          for (let attempt=0; attempt<20; attempt++) {
+            const btn = findBtn();
+            if (btn) {
+              dbg('tdac:hijack:found_button');
+              const newBtn = btn.cloneNode(true);
+              newBtn.disabled = false;
+              newBtn.removeAttribute('disabled');
+              newBtn.classList.remove('mat-mdc-button-disabled', 'mdc-button--disabled');
+              newBtn.setAttribute('mat-ripple-loader-disabled', 'false');
+              btn.parentNode.replaceChild(newBtn, btn);
+              
+              newBtn.addEventListener('click', (e) => {
+                e.preventDefault(); e.stopPropagation();
+                dbg('tdac:hijack:clicked_calling_native');
+                try {
+                  if (window.flutter_inappwebview && window.flutter_inappwebview.callHandler) {
+                    window.flutter_inappwebview.callHandler('visaifTdacTriggerAutofill');
+                  } else {
+                    dbg('tdac:hijack:handler_missing');
+                  }
+                } catch(err) { dbg(`tdac:hijack:callback_error: \${err}`); }
+              });
+              window.__visaifTdacButtonHijacked = true;
+              dbg('tdac:hijack:success');
+              break;
+            }
+            if (attempt % 5 === 0) dbg(`tdac:hijack:waiting_attempt:\${attempt}`);
+            await sleep(1000);
+          }
+        } catch(e) { dbg(`tdac:hijack_error: \${e.message}`); }
+      })();
+    ''';
+
+    try {
+      await controller.evaluateJavascript(source: js);
+    } catch (_) {}
+  }
+
   Future<FillRunResult> _fillTdac(
     InAppWebViewController controller,
     PassportProfile profile, {
@@ -62,9 +126,7 @@ class AutofillEngineIos {
 
         const isVisible = (el) => {
           if (!el) return false;
-          // RELAXED FOR iOS: some elements report 0 width during transitions
           const r = el.getBoundingClientRect();
-          // if (r.width <= 0 || r.height <= 0) return false;
           const st = window.getComputedStyle(el);
           return !!st && st.display !== 'none' && st.visibility !== 'hidden';
         };
@@ -84,7 +146,6 @@ class AutofillEngineIos {
         const findFieldNearLabelText = (labelText, exact = false) => {
           const tWanted = norm(labelText || '');
           if (!tWanted) return null;
-          // iOS FIX: Expand label search to include mat-label and other framework-specific wrappers
           const labels = Array.from(document.querySelectorAll('label,span,div,mat-label,.mat-mdc-floating-label,p,b')).filter(isVisible);
           const allInputs = Array.from(document.querySelectorAll(inputSel)).filter(isUsableField);
           let best = null;
@@ -96,7 +157,6 @@ class AutofillEngineIos {
               const r = el.getBoundingClientRect();
               const dx = (r.left + r.width / 2) - (lr.left + lr.width / 2);
               const dy = Math.abs((r.top + r.height / 2) - (lr.top + lr.height / 2));
-              // Prioritize fields roughly below or to the right of the label
               const penalty = (dx < -20 || dy > 80 ? 500 : 0);
               const score = Math.abs(dx) + dy * 1.5 + penalty;
               if (!best || score < best.score) best = { el, score };
@@ -184,7 +244,6 @@ class AutofillEngineIos {
         };
 
         const resolveFieldForKey = (key) => {
-          // Precise targeting via sit-validate-input attribute on container
           const attrMap = {
             familyName: 'familyName',
             firstName: 'firstName',
@@ -235,26 +294,8 @@ class AutofillEngineIos {
 
           if (key === 'passportNo') {
             const middleField = findFieldNearLabelText('Middle Name');
-
             const byLabel = findFieldNearLabelText('Passport No');
             if (byLabel && !used.has(byLabel) && byLabel !== middleField) return byLabel;
-
-            const byPassportAttr = findByAttrTokens(['passport', 'passport no', 'passportno'], false);
-            if (byPassportAttr && byPassportAttr !== middleField) return byPassportAttr;
-          }
-
-          if (key === 'nationality') {
-            const family = findFieldNearLabelText('Family Name');
-            const first = findFieldNearLabelText('First Name');
-            const middle = findFieldNearLabelText('Middle Name');
-            const passport = findFieldNearLabelText('Passport No');
-            const blocked = new Set([family, first, middle, passport].filter(Boolean));
-
-            const byLabel = findFieldNearLabelText('Nationality/Citizenship') || findFieldNearLabelText('Nationality');
-            if (byLabel && !used.has(byLabel) && !blocked.has(byLabel)) return byLabel;
-
-            const byAttr = findByAttrTokens(['nationality', 'citizenship', 'country'], false);
-            if (byAttr && !blocked.has(byAttr)) return byAttr;
           }
 
           if (key === 'residenceCountry') {
@@ -298,20 +339,21 @@ class AutofillEngineIos {
             el.dispatchEvent(new Event('change', { bubbles: true }));
             el.dispatchEvent(new Event('blur', { bubbles: true }));
           }
-          return norm(el.value).includes(norm(t));
+          return true;
         };
 
         dbg('tdac:ios:start');
 
         const orderedKeys = [
+          'residenceCountry',
           'familyName', 'firstName', 'middleName', 'passportNo',
           'birthYear', 'birthMonth', 'birthDay', 'gender',
-          'residenceCountry', 'phoneNo', 'nationality'
+          'phoneNo', 'nationality', 'visaNo', 'occupation',
+          'province'
         ];
 
         const selectFromOptions = async (wantedTexts) => {
           const wanted = (wantedTexts || []).map(norm).filter(Boolean);
-          // RELAXED FOR iOS: allow more time and check more selectors
           const opts = Array.from(document.querySelectorAll('[role="option"], li, .v-list-item, .mat-option, .mat-mdc-option'));
           if (!opts.length) return false;
           let pick = null;
@@ -326,16 +368,13 @@ class AutofillEngineIos {
         };
 
         const fillComboLike = async (field, value, mode = 'generic') => {
+          dbg('tdac:fillComboLike:' + mode);
           const v = norm(value);
+          
           click(field);
           await pause(250, 450);
 
           let query = (value || '').toString();
-          if ((mode === 'nationality' || mode === 'residenceCountry') && (v.includes('chinese') || v === 'chn')) {
-            query = 'CHN';
-          }
-
-          // iOS FIX: Always use typeByKeys for better compatibility with framework event listeners
           await typeByKeys(field, query, true);
 
           const pickChnOption = async (prefix) => {
@@ -343,7 +382,6 @@ class AutofillEngineIos {
               .filter(isVisible)
               .filter(el => norm(el.textContent || el.innerText).length > 0);
             
-            // Aggressive search for CHN
             const chnOpt = options.find(el => {
               const t = norm(el.textContent || el.innerText);
               return t === 'chn' || t.startsWith('chn ') || t.includes('chn : chinese') || t.includes('chn: chinese') || t.includes('china') || t.includes('chinese');
@@ -376,81 +414,107 @@ class AutofillEngineIos {
           await pause(250, 450);
           const wants = [norm(query), v];
           if (v.includes('chinese') || v === 'chn') {
-            wants.push('chn', 'china', "people's republic of china", 'chinese');
+            wants.push('chn', 'china', 'chinese');
           }
           return await selectFromOptions(wants);
         };
 
-        for (const key of orderedKeys) {
-          const val = input.values[key] ?? '';
-          if (!val) continue;
+        const doFill = async () => {
+          dbg('tdac:starting_fill_sequence');
+          for (const key of orderedKeys) {
+            const val = input.values[key] ?? '';
+            if (!val) continue;
 
-          if (key === 'gender') {
-            const g = norm(val);
-            const female = g.includes('female') || g === 'f';
-            const genderLabel = findFieldNearLabelText('Gender');
-            const genderBlock = (genderLabel?.closest('div,td,section,form') || document.body);
-            let radios = Array.from(genderBlock.querySelectorAll('input[type="radio"]'));
-            if (!radios.length) radios = Array.from(document.querySelectorAll('input[type="radio"]'));
+            if (key === 'gender') {
+              const g = norm(val);
+              const isFemale = g.includes('female') || g === 'f';
+              dbg(`tdac:gender:looking_for:\${isFemale ? 'female' : 'male'}`);
 
-            let targetRadio = null;
-            for (const r of radios) {
-              const host = r.closest('mat-radio-button, .mat-radio-button, .mat-mdc-radio-button, label, div') || r.parentElement;
-              const txt = norm(host?.textContent || host?.innerText || '');
-              if (!txt) continue;
-              if (female && txt.includes('female')) { targetRadio = r; break; }
-              if (!female && txt.includes('male')) { targetRadio = r; break; }
+              // 1. Try to find the specific container first
+              const container = document.querySelector('[sit-validate-input="gender"]');
+              const searchRoot = container || document;
+              
+              const allRadios = Array.from(searchRoot.querySelectorAll('input[type="radio"], mat-radio-button, .mat-mdc-radio-button')).filter(isVisible);
+              let targetRadio = null;
+
+              for (const r of allRadios) {
+                const host = r.closest('mat-radio-button, .mat-radio-button, .mat-mdc-radio-button, label, div') || r.parentElement;
+                const txt = norm(host?.textContent || host?.innerText || '');
+                
+                // Explicitly check for MALE vs FEMALE to avoid partial matches
+                if (isFemale && txt.includes('female')) { targetRadio = r; break; }
+                if (!isFemale && txt.includes('male') && !txt.includes('female')) { targetRadio = r; break; }
+                
+                // Fallback to attributes if text doesn't work
+                const id = norm(r.getAttribute('id') || '');
+                const valAttr = norm(r.getAttribute('value') || '');
+                if (isFemale && (valAttr.includes('female') || id.includes('female'))) { targetRadio = r; break; }
+                if (!isFemale && (valAttr.includes('male') || id.includes('male')) && !valAttr.includes('female') && !id.includes('female')) { targetRadio = r; break; }
+              }
+
+              if (targetRadio) {
+                // 2. Find the native input inside the mat-radio-button or the targetRadio itself
+                const nativeInput = (targetRadio.tagName.toLowerCase() === 'input' && targetRadio.type === 'radio') 
+                  ? targetRadio 
+                  : targetRadio.querySelector('input[type="radio"]');
+                
+                // 3. Find the best element to click: the mat-radio-button or similar
+                const clickable = targetRadio.closest('mat-radio-button, .mat-radio-button, .mat-mdc-radio-button, label, div') || targetRadio;
+                
+                dbg(`tdac:gender:found_clicking:\${targetRadio.tagName} id=\${targetRadio.id}`);
+                
+                // 4. Click the wrapper and the native input
+                click(clickable);
+                if (nativeInput) {
+                  nativeInput.checked = true;
+                  nativeInput.dispatchEvent(new Event('input', { bubbles: true }));
+                  nativeInput.dispatchEvent(new Event('change', { bubbles: true }));
+                  if (nativeInput !== clickable) click(nativeInput);
+                }
+                
+                await pause(150, 300);
+                out.push({ key, ok: true, note: 'filled' });
+                dbg(`tdac:filled:gender ok=true`);
+              } else {
+                out.push({ key, ok: false, note: 'radio_not_found' });
+                dbg(`tdac:gender:radio_not_found`);
+              }
+              continue;
             }
-            if (!targetRadio && radios.length >= 2) { targetRadio = female ? radios[0] : radios[1]; }
 
-            let clicked = false;
-            if (targetRadio) {
-              const clickable = targetRadio.closest('mat-radio-button, .mat-radio-button, .mat-mdc-radio-button, label, div') || targetRadio;
-              click(clickable);
-              await pause(150, 300);
-              targetRadio.checked = true;
-              targetRadio.dispatchEvent(new Event('click', { bubbles: true }));
-              targetRadio.dispatchEvent(new Event('input', { bubbles: true }));
-              targetRadio.dispatchEvent(new Event('change', { bubbles: true }));
-              await pause(100, 200);
-              clicked = targetRadio.checked === true;
+            const f = resolveFieldForKey(key);
+            if (!f) {
+              out.push({ key, ok: false, note: 'not_found' });
+              dbg(`tdac:field_not_found: \${key}`);
+              continue;
             }
-            out.push({ key: 'gender', ok: clicked, note: 'radio' });
-            await pause(150, 300);
-            continue;
-          }
 
-          const f = resolveFieldForKey(key);
-          if (!f) {
-            out.push({ key, ok: false, note: 'not_found' });
-            dbg(`tdac:field_not_found: \${key}`);
-            continue;
+            dbg(`tdac:found_field_for: \${key}`);
+            const tag = (f.tagName || '').toLowerCase();
+            let ok = false;
+            
+            if (key === 'nationality' || key === 'residenceCountry' || key === 'province') {
+              ok = await fillComboLike(f, val, key);
+            } else if (tag === 'select') {
+              const opts = Array.from(f.options || []);
+              const wanted = norm(val);
+              const m = opts.find(o => norm(o.textContent).includes(wanted) || norm(o.value) === wanted);
+              if (m) f.value = m.value;
+              f.dispatchEvent(new Event('change', { bubbles: true }));
+              ok = true;
+            } else {
+              ok = await typeByKeys(f, val, true);
+            }
+            
+            out.push({ key, ok, note: 'filled' });
+            used.add(f);
+            dbg(`tdac:filled: \${key} ok=\${ok}`);
+            await pause(200, 450);
           }
+          dbg('tdac:fill_sequence_complete');
+        };
 
-          dbg(`tdac:found_field_for: \${key}`);
-          const tag = (f.tagName || '').toLowerCase();
-          let ok = false;
-          
-          if (key === 'nationality' || key === 'residenceCountry') {
-            ok = await fillComboLike(f, val, key);
-          } else if (tag === 'select') {
-            const opts = Array.from(f.options || []);
-            const wanted = norm(val);
-            const m = opts.find(o => norm(o.textContent).includes(wanted) || norm(o.value) === wanted);
-            if (m) f.value = m.value;
-            f.dispatchEvent(new Event('change', { bubbles: true }));
-            ok = true;
-          } else {
-            // iOS FIX: Use typeByKeys for EVERYTHING to ensure React/Angular state updates
-            ok = await typeByKeys(f, val, true);
-          }
-          
-          out.push({ key, ok, note: 'filled' });
-          used.add(f);
-          dbg(`tdac:filled: \${key} ok=\${ok}`);
-          await pause(200, 450);
-        }
-
+        await doFill();
         return out;
       })();
     ''';
@@ -482,8 +546,6 @@ class AutofillEngineIos {
     return FillRunResult(siteId: 'tdac', results: byKey.values.toList());
   }
 
-  // Reuse _fillTm30 logic but with similar iOS-specific robustness if needed.
-  // For now, focusing on the reported TDAC issues.
   Future<FillRunResult> _fillTm30(
     InAppWebViewController controller,
     PassportProfile profile, {
@@ -548,7 +610,6 @@ class AutofillEngineIos {
           return true;
         };
 
-        // Simplified logic for TM30 on iOS, leveraging typeByKeys style logic
         for (const key in input.values) {
           const val = input.values[key];
           if (!val) continue;
