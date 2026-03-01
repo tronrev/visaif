@@ -344,9 +344,11 @@ class AutofillEngine {
         dbg('tdac:start');
 
         const orderedKeys = [
+          'residenceCountry',
           'familyName', 'firstName', 'middleName', 'passportNo',
           'birthYear', 'birthMonth', 'birthDay', 'gender',
-          'residenceCountry', 'phoneNo', 'nationality', 'province', 'visaNo', 'occupation'
+          'phoneNo', 'nationality', 'visaNo', 'occupation',
+          'province'
         ];
 
         const selectFromOptions = async (wantedTexts) => {
