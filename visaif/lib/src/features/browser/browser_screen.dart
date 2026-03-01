@@ -279,6 +279,13 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                           }
                           await _injectCredentialSubmitHook(c);
                           await _injectTdacPhoneSubmitHook(c, uri);
+                          if (_looksLikeTdacArrival(uri) && active != null) {
+                            await AutofillEngineIos().injectTdacButtonHijack(
+                              c,
+                              active,
+                              debug: _autofillDebug,
+                            );
+                          }
                           await _autofillLoginIfSaved(c, uri);
                         }
                       },
