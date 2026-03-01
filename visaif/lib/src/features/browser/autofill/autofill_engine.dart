@@ -384,9 +384,6 @@ class AutofillEngine {
           await pause(250, 450);
 
           let query = (value || '').toString();
-          if ((mode === 'nationality' || mode === 'residenceCountry' || mode === 'province') && (v.includes('chinese') || v === 'chn')) {
-            query = 'CHN';
-          }
 
           await typeByKeys(field, query, true);
 
