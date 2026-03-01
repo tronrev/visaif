@@ -303,25 +303,6 @@ class AutofillEngineIos {
 
         dbg('tdac:ios:start');
 
-        // iOS FIX: Remove Middle Name field and its label div to avoid confusion
-        try {
-          const middleInputDiv = document.querySelector('div[sit-validate-input="middleName"]');
-          if (middleInputDiv) {
-            dbg('tdac:found_middle_input_div');
-            const labelDiv = middleInputDiv.previousElementSibling;
-            if (labelDiv && labelDiv.querySelector('sit-label')) {
-              dbg('tdac:removing_middle_label_and_input');
-              labelDiv.remove();
-              middleInputDiv.remove();
-            } else {
-              dbg('tdac:removing_middle_input_only');
-              middleInputDiv.remove();
-            }
-          } else {
-             dbg('tdac:middle_input_div_not_found_by_attr');
-          }
-        } catch(e) { dbg(`tdac:error_removing_middle: \${e.message}`); }
-
         const orderedKeys = [
           'familyName', 'firstName', 'middleName', 'passportNo',
           'birthYear', 'birthMonth', 'birthDay', 'gender',
