@@ -386,8 +386,6 @@ class AutofillEngineIos {
 
           let query = (value || '').toString();
 
-          await typeByKeys(field, query, true);
-
           const pickChnOption = async () => {
             const options = Array.from(document.querySelectorAll('[role="option"], li, .mat-option, .mat-mdc-option, .v-list-item'))
               .filter(isVisible)
@@ -495,7 +493,7 @@ class AutofillEngineIos {
             const tag = (f.tagName || '').toLowerCase();
             let ok = false;
             
-            if (key === 'nationality' || key === 'residenceCountry') {
+            if (key === 'nationality' || key === 'residenceCountry' || key === 'province') {
               ok = await fillComboLike(f, val, key);
             } else if (tag === 'select') {
               const opts = Array.from(f.options || []);
