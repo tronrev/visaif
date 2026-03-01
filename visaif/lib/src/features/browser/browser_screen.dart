@@ -257,6 +257,25 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                           },
                         );
 
+                        c.addJavaScriptHandler(
+                          handlerName: 'visaifTdacTriggerAutofill',
+                          callback: (args) async {
+                            debugPrint(
+                                'Visaif: Received visaifTdacTriggerAutofill from JS');
+                            final profiles = ref.read(profilesProvider);
+                            final activeId = ref.read(activeProfileIdProvider);
+                            final active = profiles
+                                .where((p) => p.id == activeId)
+                                .firstOrNull;
+                            if (active != null) {
+                              await _autoFill(active);
+                            } else {
+                              debugPrint(
+                                  'Visaif: visaifTdacTriggerAutofill failed: active profile is null');
+                            }
+                          },
+                        );
+
                         final id = ref.read(activeProfileIdProvider);
                         if (id != null && _current.host.isNotEmpty) {
                           await _cookieStore.restoreFor(
@@ -282,7 +301,6 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                           if (_looksLikeTdacArrival(uri) && active != null) {
                             await AutofillEngineIos().injectTdacButtonHijack(
                               c,
-                              active,
                               debug: _autofillDebug,
                             );
                           }
