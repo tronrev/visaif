@@ -38,7 +38,6 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
   final _credentialStore = ProfileCredentialStore();
   final _ocr = PassportOcrService();
   Uri _current = Uri.parse('https://tm30.immigration.go.th/tm30/');
-  String _status = 'Ready';
   bool _autofillDebug = false;
   bool _canGoBack = false;
   bool _canGoForward = false;
@@ -83,6 +82,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
     if (_controller != null && _selectedSiteUrl != null) {
       await _go();
     }
+    _toast('Ready');
   }
 
   Future<void> _saveLauncherDefaults() async {
@@ -95,8 +95,8 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
     setState(() {
       _savedCountry = _selectedCountry;
       _savedSiteUrl = _selectedSiteUrl;
-      _status = 'Saved startup bookmark';
     });
+    _toast('Saved startup bookmark');
 
     if (!mounted) return;
     final siteName = _countrySites[_selectedCountry]
@@ -185,7 +185,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                           await _cookieStore.restoreFor(
                               profileId: id, uri: _current);
                           await _controller?.reload();
-                          setState(() => _status = 'Switched profile');
+                          _toast('Switched profile');
                         },
                       ),
                     ),
@@ -197,7 +197,6 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                   ),
                 ],
               ),
-              subtitle: Text(_status),
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -441,7 +440,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
     final c = _controller;
     if (c == null) return;
 
-    setState(() => _status = 'Autofilling ${_current.host}...');
+    _toast('Autofilling ${_current.host}...');
 
     final platform = Theme.of(context).platform;
     final useIosEngine =
@@ -459,14 +458,12 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
             profile: profile,
             debug: _autofillDebug,
           );
-    setState(() => _status =
-        'Autofill ${result.siteId}: ${result.successCount} ok, ${result.failCount} failed');
 
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          'Filled ${result.successCount} field(s), ${result.failCount} missing.',
+          'Autofill ${result.siteId}: ${result.successCount} ok, ${result.failCount} failed',
         ),
       ),
     );
@@ -661,8 +658,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
     try {
       final ok = await c.evaluateJavascript(source: js);
       if (ok == true) {
-        setState(
-            () => _status = 'Autofilled saved credentials for ${uri.host}');
+        _toast('Autofilled saved credentials for ${uri.host}');
       }
     } catch (_) {}
   }
@@ -722,9 +718,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
       password: password,
     );
 
-    if (!mounted) return;
-    setState(
-        () => _status = 'Saved credentials for ${uri.host} in current profile');
+    _toast('Saved credentials for ${uri.host} in current profile');
   }
 
   Future<void> _onTdacPhoneSubmitted({
@@ -742,8 +736,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
 
     ref.read(profilesProvider.notifier).addPhoneNumber(profileId, normalized);
 
-    if (!mounted) return;
-    setState(() => _status = 'Saved TDAC phone to current profile');
+    _toast('Saved TDAC phone to current profile');
   }
 
   Future<void> _createProfile() async {
@@ -754,7 +747,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
     final file = await openFile(acceptedTypeGroups: [typeGroup]);
     if (file == null) return;
 
-    setState(() => _status = 'Reading passport image...');
+    _toast('Reading passport image...');
 
     try {
       final parsed = await _ocr.parseImage(file.path);
@@ -765,14 +758,22 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
       if (match != null) {
         ref.read(activeProfileIdProvider.notifier).state = match.id;
       }
-      setState(() => _status = 'Created profile from passport image');
+      _toast('Created profile from passport image');
     } catch (e) {
-      setState(() => _status = 'Profile creation failed');
+      _toast('Profile creation failed');
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Could not parse passport image: $e')),
       );
     }
+  }
+
+  void _toast(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
   }
 }
 
