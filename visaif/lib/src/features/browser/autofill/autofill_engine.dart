@@ -367,25 +367,16 @@ class AutofillEngine {
         };
 
         const fillComboLike = async (field, value, mode = 'generic') => {
+          dbg('tdac:fillComboLike:' + mode);
           const v = norm(value);
           
-          // Wait up to 5s for the field to be enabled (important for Province)
-          let enabled = !field.disabled && !field.hasAttribute('disabled');
-          if (!enabled) {
-            dbg(`tdac:combo:waiting_for_enabled:\${mode}`);
-            for (let i = 0; i < 10; i++) {
-              await sleep(500);
-              enabled = !field.disabled && !field.hasAttribute('disabled');
-              if (enabled) break;
-            }
-          }
-
           click(field);
           await pause(250, 450);
 
           let query = (value || '').toString();
+          await typeByKeys(field, query, true);
 
-          const pickChnOption = async () => {
+          const pickChnOption = async (prefix) => {
             const options = Array.from(document.querySelectorAll('[role="option"], li, .mat-option, .mat-mdc-option, .v-list-item'))
               .filter(isVisible)
               .filter(el => norm(el.textContent || el.innerText).length > 0);
@@ -400,14 +391,23 @@ class AutofillEngine {
             return true;
           };
 
-          if (mode === 'nationality' || mode === 'residenceCountry' || mode === 'province') {
-            const attempts = [0, 500, 1000, 2000, 3000];
+          if (mode === 'nationality' || mode === 'residenceCountry') {
+            const attempts = [0, 400, 800, 1200, 1800, 2500];
+            let last = norm(('value' in field ? field.value : '') || '');
             for (const ms of attempts) {
               if (ms > 0) await sleep(ms);
-              // types only if not already filled (smartly checked inside typeByKeys)
-              await typeByKeys(field, query, false); 
-              if (await pickChnOption()) return true;
+              let now = norm(('value' in field ? field.value : '') || '');
+              
+              const picked = await pickChnOption(mode);
+              if (picked) return true;
+
+              if (!now || now.length < 3) {
+                  await typeByKeys(field, query, false); // Don't blur yet
+              }
             }
+
+            dbg(`tdac:\${mode}:typed=\${norm(query)}:final=\${last}:pick=false`);
+            return last.includes('chn');
           }
 
           await pause(250, 450);
