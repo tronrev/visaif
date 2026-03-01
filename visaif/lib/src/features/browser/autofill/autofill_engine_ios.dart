@@ -393,7 +393,7 @@ class AutofillEngineIos {
           };
 
           if (mode === 'nationality' || mode === 'residenceCountry') {
-            const attempts = [0, 400, 800, 1200, 1800, 2500];
+            const attempts = [400, 800, 1200, 1800, 2500];
             for (const ms of attempts) {
               if (ms > 0) await sleep(ms);
               if (await pickChnOption()) return true;
