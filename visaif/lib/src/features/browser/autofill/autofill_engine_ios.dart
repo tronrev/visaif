@@ -368,6 +368,7 @@ class AutofillEngineIos {
         };
 
         const fillComboLike = async (field, value, mode = 'generic') => {
+          dbg('tdac:fillComboLike:' + mode);
           const v = norm(value);
           
           // Wait up to 5s for the field to be enabled (important for Province)
@@ -402,7 +403,7 @@ class AutofillEngineIos {
           };
 
           if (mode === 'nationality' || mode === 'residenceCountry' || mode === 'province') {
-            const attempts = [0, 500, 1000, 2000, 3000];
+            const attempts = [500, 1000, 2000, 3000];
             for (const ms of attempts) {
               if (ms > 0) await sleep(ms);
               // types only if not already filled (smartly checked inside typeByKeys)
