@@ -184,6 +184,30 @@ class AutofillEngineIos {
         };
 
         const resolveFieldForKey = (key) => {
+          // Precise targeting via sit-validate-input attribute on container
+          const attrMap = {
+            familyName: 'familyName',
+            firstName: 'firstName',
+            middleName: 'middleName',
+            passportNo: 'passportNo',
+            nationality: 'nationalityDesc',
+            residenceCountry: 'countryResDesc',
+            visaNo: 'visaNo',
+            occupation: 'occupation'
+          };
+
+          const attrName = attrMap[key];
+          if (attrName) {
+            const container = document.querySelector(`div[sit-validate-input="\${attrName}"]`);
+            if (container) {
+              const f = container.querySelector('input, select, [role="combobox"]');
+              if (f && isUsableField(f)) {
+                dbg(`tdac:found_field_by_attr:\${attrName} for:\${key}`);
+                return f;
+              }
+            }
+          }
+
           if (key === 'familyName') {
             const byPlaceholder = Array.from(document.querySelectorAll('input'))
               .filter(isUsableField)
@@ -278,6 +302,26 @@ class AutofillEngineIos {
         };
 
         dbg('tdac:ios:start');
+
+        // iOS FIX: Remove Middle Name field and its label div to avoid confusion
+        try {
+          const middleInputDiv = document.querySelector('div[sit-validate-input="middleName"]');
+          if (middleInputDiv) {
+            dbg('tdac:found_middle_input_div');
+            const labelDiv = middleInputDiv.previousElementSibling;
+            if (labelDiv && labelDiv.querySelector('sit-label')) {
+              dbg('tdac:removing_middle_label_and_input');
+              labelDiv.remove();
+              middleInputDiv.remove();
+            } else {
+              dbg('tdac:removing_middle_input_only');
+              middleInputDiv.remove();
+            }
+          } else {
+             dbg('tdac:middle_input_div_not_found_by_attr');
+          }
+        } catch(e) { dbg(`tdac:error_removing_middle: \${e.message}`); }
+
         const orderedKeys = [
           'familyName', 'firstName', 'middleName', 'passportNo',
           'birthYear', 'birthMonth', 'birthDay', 'gender',
@@ -395,12 +439,14 @@ class AutofillEngineIos {
             continue;
           }
 
-          let f = resolveFieldForKey(key);
+          const f = resolveFieldForKey(key);
           if (!f) {
             out.push({ key, ok: false, note: 'not_found' });
+            dbg(`tdac:field_not_found: \${key}`);
             continue;
           }
 
+          dbg(`tdac:found_field_for: \${key}`);
           const tag = (f.tagName || '').toLowerCase();
           let ok = false;
           
@@ -420,6 +466,7 @@ class AutofillEngineIos {
           
           out.push({ key, ok, note: 'filled' });
           used.add(f);
+          dbg(`tdac:filled: \${key} ok=\${ok}`);
           await pause(200, 450);
         }
 
