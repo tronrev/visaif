@@ -152,38 +152,44 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                       onSubmitted: (_) => _go(),
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  SizedBox(
-                    width: 210,
-                    child: DropdownButtonFormField<String>(
-                      initialValue: activeId,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                        labelText: 'Profile',
-                      ),
-                      items: [
-                        for (final p in profiles)
-                          DropdownMenuItem<String>(
-                            value: p.id,
-                            child: Text(
-                              p.displayName,
-                              overflow: TextOverflow.ellipsis,
+                ],
+              ),
+            ),
+            ListTile(
+              dense: true,
+              title: Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButtonFormField<String>(
+                        value: activeId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                          labelText: 'Profile',
+                        ),
+                        items: [
+                          for (final p in profiles)
+                            DropdownMenuItem<String>(
+                              value: p.id,
+                              child: Text(
+                                p.displayName,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
-                          ),
-                      ],
-                      onChanged: (id) async {
-                        if (id == null) return;
-                        ref.read(activeProfileIdProvider.notifier).state = id;
-                        await _cookieStore.restoreFor(
-                            profileId: id, uri: _current);
-                        await _controller?.reload();
-                        setState(() => _status = 'Switched profile');
-                      },
+                        ],
+                        onChanged: (id) async {
+                          if (id == null) return;
+                          ref.read(activeProfileIdProvider.notifier).state = id;
+                          await _cookieStore.restoreFor(
+                              profileId: id, uri: _current);
+                          await _controller?.reload();
+                          setState(() => _status = 'Switched profile');
+                        },
+                      ),
                     ),
                   ),
-                  const SizedBox(width: 6),
                   IconButton(
                     tooltip: 'Create profile',
                     onPressed: _createProfile,
@@ -191,10 +197,6 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                   ),
                 ],
               ),
-            ),
-            ListTile(
-              dense: true,
-              title: Text(active?.displayName ?? 'No active profile'),
               subtitle: Text(_status),
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
