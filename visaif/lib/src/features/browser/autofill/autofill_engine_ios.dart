@@ -308,7 +308,7 @@ class AutofillEngineIos {
 
         const click = (el) => {
           if (!el) return;
-          try { el.scrollIntoView({ block: 'center' }); } catch(_) {}
+          try { el.scrollIntoView({ block: 'nearest' }); } catch(_) {}
           ['pointerdown','mousedown','mouseup','click'].forEach(t => {
             try { el.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window })); } catch(_) {}
           });
@@ -515,6 +515,7 @@ class AutofillEngineIos {
         };
 
         await doFill();
+        window.scrollTo(0, 0);
         return out;
       })();
     ''';
@@ -627,6 +628,7 @@ class AutofillEngineIos {
             await pause(150, 350);
           }
         }
+        window.scrollTo(0, 0);
         return out;
       })();
     ''';

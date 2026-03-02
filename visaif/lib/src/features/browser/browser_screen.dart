@@ -38,7 +38,6 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
   final _credentialStore = ProfileCredentialStore();
   final _ocr = PassportOcrService();
   Uri _current = Uri.parse('https://tm30.immigration.go.th/tm30/');
-  String _status = 'Ready';
   bool _autofillDebug = false;
   bool _canGoBack = false;
   bool _canGoForward = false;
@@ -83,6 +82,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
     if (_controller != null && _selectedSiteUrl != null) {
       await _go();
     }
+    _toast('Ready');
   }
 
   Future<void> _saveLauncherDefaults() async {
@@ -95,8 +95,8 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
     setState(() {
       _savedCountry = _selectedCountry;
       _savedSiteUrl = _selectedSiteUrl;
-      _status = 'Saved startup bookmark';
     });
+    _toast('Saved startup bookmark');
 
     if (!mounted) return;
     final siteName = _countrySites[_selectedCountry]
@@ -152,38 +152,44 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                       onSubmitted: (_) => _go(),
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  SizedBox(
-                    width: 210,
-                    child: DropdownButtonFormField<String>(
-                      initialValue: activeId,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                        labelText: 'Profile',
-                      ),
-                      items: [
-                        for (final p in profiles)
-                          DropdownMenuItem<String>(
-                            value: p.id,
-                            child: Text(
-                              p.displayName,
-                              overflow: TextOverflow.ellipsis,
+                ],
+              ),
+            ),
+            ListTile(
+              dense: true,
+              title: Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButtonFormField<String>(
+                        value: activeId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                          labelText: 'Profile',
+                        ),
+                        items: [
+                          for (final p in profiles)
+                            DropdownMenuItem<String>(
+                              value: p.id,
+                              child: Text(
+                                p.displayName,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
-                          ),
-                      ],
-                      onChanged: (id) async {
-                        if (id == null) return;
-                        ref.read(activeProfileIdProvider.notifier).state = id;
-                        await _cookieStore.restoreFor(
-                            profileId: id, uri: _current);
-                        await _controller?.reload();
-                        setState(() => _status = 'Switched profile');
-                      },
+                        ],
+                        onChanged: (id) async {
+                          if (id == null) return;
+                          ref.read(activeProfileIdProvider.notifier).state = id;
+                          await _cookieStore.restoreFor(
+                              profileId: id, uri: _current);
+                          await _controller?.reload();
+                          _toast('Switched profile');
+                        },
+                      ),
                     ),
                   ),
-                  const SizedBox(width: 6),
                   IconButton(
                     tooltip: 'Create profile',
                     onPressed: _createProfile,
@@ -191,11 +197,6 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                   ),
                 ],
               ),
-            ),
-            ListTile(
-              dense: true,
-              title: Text(active?.displayName ?? 'No active profile'),
-              subtitle: Text(_status),
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -283,40 +284,10 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                         }
                       },
                       onLoadStop: (c, uri) async {
-                        if (uri != null) {
-                          _urlCtrl.text = uri.toString();
-                          final canBack = await c.canGoBack();
-                          final canForward = await c.canGoForward();
-                          setState(() {
-                            _current = uri;
-                            _canGoBack = canBack;
-                            _canGoForward = canForward;
-                          });
-                          if (activeId != null) {
-                            await _cookieStore.saveFor(
-                                profileId: activeId, uri: uri);
-                          }
-                          await _injectCredentialSubmitHook(c);
-                          await _injectTdacPhoneSubmitHook(c, uri);
-                          if (_looksLikeTdacArrival(uri) && active != null) {
-                            final platform = Theme.of(context).platform;
-                            final useIosEngine =
-                                platform == TargetPlatform.iOS ||
-                                    platform == TargetPlatform.macOS;
-                            if (useIosEngine) {
-                              await AutofillEngineIos().injectTdacButtonHijack(
-                                c,
-                                debug: _autofillDebug,
-                              );
-                            } else {
-                              await AutofillEngine().injectTdacButtonHijack(
-                                c,
-                                debug: _autofillDebug,
-                              );
-                            }
-                          }
-                          await _autofillLoginIfSaved(c, uri);
-                        }
+                        await _updateToolbarForUri(c, uri);
+                      },
+                      onUpdateVisitedHistory: (c, uri, isAndroidReload) async {
+                        await _updateToolbarForUri(c, uri);
                       },
                     ),
             ),
@@ -324,6 +295,48 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _updateToolbarForUri(
+    InAppWebViewController c,
+    WebUri? uri,
+  ) async {
+    if (uri != null) {
+      final profiles = ref.read(profilesProvider);
+      final activeId = ref.read(activeProfileIdProvider);
+      final active = profiles.where((p) => p.id == activeId).firstOrNull;
+
+      _urlCtrl.text = uri.toString();
+      final canBack = await c.canGoBack();
+      final canForward = await c.canGoForward();
+      setState(() {
+        _current = uri;
+        _canGoBack = canBack;
+        _canGoForward = canForward;
+      });
+      if (activeId != null) {
+        await _cookieStore.saveFor(profileId: activeId, uri: uri);
+      }
+      await _injectCredentialSubmitHook(c);
+      await _injectTdacPhoneSubmitHook(c, uri);
+      if (_looksLikeTdacArrival(uri) && active != null) {
+        final platform = Theme.of(context).platform;
+        final useIosEngine =
+            platform == TargetPlatform.iOS || platform == TargetPlatform.macOS;
+        if (useIosEngine) {
+          await AutofillEngineIos().injectTdacButtonHijack(
+            c,
+            debug: _autofillDebug,
+          );
+        } else {
+          await AutofillEngine().injectTdacButtonHijack(
+            c,
+            debug: _autofillDebug,
+          );
+        }
+      }
+      await _autofillLoginIfSaved(c, uri);
+    }
   }
 
   String _countryLabel(String country) {
@@ -439,7 +452,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
     final c = _controller;
     if (c == null) return;
 
-    setState(() => _status = 'Autofilling ${_current.host}...');
+    _toast('Autofilling ${_current.host}...');
 
     final platform = Theme.of(context).platform;
     final useIosEngine =
@@ -457,14 +470,12 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
             profile: profile,
             debug: _autofillDebug,
           );
-    setState(() => _status =
-        'Autofill ${result.siteId}: ${result.successCount} ok, ${result.failCount} failed');
 
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          'Filled ${result.successCount} field(s), ${result.failCount} missing.',
+          'Autofill ${result.siteId}: ${result.successCount} ok, ${result.failCount} failed',
         ),
       ),
     );
@@ -659,8 +670,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
     try {
       final ok = await c.evaluateJavascript(source: js);
       if (ok == true) {
-        setState(
-            () => _status = 'Autofilled saved credentials for ${uri.host}');
+        _toast('Autofilled saved credentials for ${uri.host}');
       }
     } catch (_) {}
   }
@@ -720,9 +730,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
       password: password,
     );
 
-    if (!mounted) return;
-    setState(
-        () => _status = 'Saved credentials for ${uri.host} in current profile');
+    _toast('Saved credentials for ${uri.host} in current profile');
   }
 
   Future<void> _onTdacPhoneSubmitted({
@@ -740,8 +748,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
 
     ref.read(profilesProvider.notifier).addPhoneNumber(profileId, normalized);
 
-    if (!mounted) return;
-    setState(() => _status = 'Saved TDAC phone to current profile');
+    _toast('Saved TDAC phone to current profile');
   }
 
   Future<void> _createProfile() async {
@@ -752,7 +759,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
     final file = await openFile(acceptedTypeGroups: [typeGroup]);
     if (file == null) return;
 
-    setState(() => _status = 'Reading passport image...');
+    _toast('Reading passport image...');
 
     try {
       final parsed = await _ocr.parseImage(file.path);
@@ -763,14 +770,22 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
       if (match != null) {
         ref.read(activeProfileIdProvider.notifier).state = match.id;
       }
-      setState(() => _status = 'Created profile from passport image');
+      _toast('Created profile from passport image');
     } catch (e) {
-      setState(() => _status = 'Profile creation failed');
+      _toast('Profile creation failed');
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Could not parse passport image: $e')),
       );
     }
+  }
+
+  void _toast(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
   }
 }
 
