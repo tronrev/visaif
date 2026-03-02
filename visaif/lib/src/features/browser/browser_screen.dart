@@ -162,7 +162,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                   Expanded(
                     child: DropdownButtonHideUnderline(
                       child: DropdownButtonFormField<String>(
-                        value: activeId,
+                        initialValue: activeId,
                         isExpanded: true,
                         decoration: const InputDecoration(
                           border: OutlineInputBorder(),

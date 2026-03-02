@@ -74,8 +74,9 @@ print(lines.joined(separator: "\\n"))
               line.replaceAll('NATIONALITY', '').replaceAll(':', '').trim();
           if (cleaned.isNotEmpty) return cleaned.split(' ').last;
         }
-        if (line.contains('/CHINESE') || line.endsWith('CHINESE'))
+        if (line.contains('/CHINESE') || line.endsWith('CHINESE')) {
           return 'CHINESE';
+        }
       }
       return 'UNKNOWN';
     }
@@ -94,8 +95,9 @@ print(lines.joined(separator: "\\n"))
 
     String findSex() {
       final joined = upper.join(' ');
-      if (joined.contains(' FEMALE ') || joined.contains(' F '))
+      if (joined.contains(' FEMALE ') || joined.contains(' F ')) {
         return 'Female';
+      }
       if (joined.contains(' MALE ') || joined.contains(' M ')) return 'Male';
       return 'Female';
     }
