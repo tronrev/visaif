@@ -1,0 +1,67 @@
+name: Build Visaif Clients
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.10.5'  # Update to your required Flutter version
+
+      - name: Cache Flutter dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: ${{ hashFiles('visaif/pubspec.yaml') }}
+          restore-keys: ${{ hashFiles('visaif/pubspec.yaml') }}
+
+      - name: Get Flutter dependencies
+        run: |
+          cd visaif
+          flutter pub get
+
+      - name: Build Android App
+        run: |
+          cd visaif
+          flutter build apk --release
+          # For Android App Bundle
+          # flutter build appbundle
+
+      - name: Build Web
+        run: |
+          cd visaif
+          flutter build web
+
+      - name: Build Linux
+        run: |
+          cd visaif
+          flutter build linux
+
+      - name: Build macOS
+        if: matrix.os == 'macos'
+        run: |
+          cd visaif
+          flutter build macos
+
+      - name: Upload Artifacts
+        uses: actions/upload-artifact@v3
+        with:
+          name: visaif-builds
+          path:
+            - visaif/build/app/outputs/flutter-release/apk/app-release.apk
+            - visaif/build/app/outputs/flutter-release/ipa/visaif.ipa
+            - visaif/build/web/
+            - visaif/build/linux/
+            - visaif/build/macos/
