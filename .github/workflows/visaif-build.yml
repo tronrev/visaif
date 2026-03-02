@@ -61,7 +61,5 @@ jobs:
           name: visaif-builds
           path:
             - visaif/build/app/outputs/flutter-release/apk/app-release.apk
-            - visaif/build/app/outputs/flutter-release/ipa/visaif.ipa
-            - visaif/build/web/
             - visaif/build/linux/
             - visaif/build/macos/
