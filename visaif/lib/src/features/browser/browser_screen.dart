@@ -284,40 +284,10 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                         }
                       },
                       onLoadStop: (c, uri) async {
-                        if (uri != null) {
-                          _urlCtrl.text = uri.toString();
-                          final canBack = await c.canGoBack();
-                          final canForward = await c.canGoForward();
-                          setState(() {
-                            _current = uri;
-                            _canGoBack = canBack;
-                            _canGoForward = canForward;
-                          });
-                          if (activeId != null) {
-                            await _cookieStore.saveFor(
-                                profileId: activeId, uri: uri);
-                          }
-                          await _injectCredentialSubmitHook(c);
-                          await _injectTdacPhoneSubmitHook(c, uri);
-                          if (_looksLikeTdacArrival(uri) && active != null) {
-                            final platform = Theme.of(context).platform;
-                            final useIosEngine =
-                                platform == TargetPlatform.iOS ||
-                                    platform == TargetPlatform.macOS;
-                            if (useIosEngine) {
-                              await AutofillEngineIos().injectTdacButtonHijack(
-                                c,
-                                debug: _autofillDebug,
-                              );
-                            } else {
-                              await AutofillEngine().injectTdacButtonHijack(
-                                c,
-                                debug: _autofillDebug,
-                              );
-                            }
-                          }
-                          await _autofillLoginIfSaved(c, uri);
-                        }
+                        await _updateToolbarForUri(c, uri);
+                      },
+                      onUpdateVisitedHistory: (c, uri, isAndroidReload) async {
+                        await _updateToolbarForUri(c, uri);
                       },
                     ),
             ),
@@ -325,6 +295,48 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _updateToolbarForUri(
+    InAppWebViewController c,
+    WebUri? uri,
+  ) async {
+    if (uri != null) {
+      final profiles = ref.read(profilesProvider);
+      final activeId = ref.read(activeProfileIdProvider);
+      final active = profiles.where((p) => p.id == activeId).firstOrNull;
+
+      _urlCtrl.text = uri.toString();
+      final canBack = await c.canGoBack();
+      final canForward = await c.canGoForward();
+      setState(() {
+        _current = uri;
+        _canGoBack = canBack;
+        _canGoForward = canForward;
+      });
+      if (activeId != null) {
+        await _cookieStore.saveFor(profileId: activeId, uri: uri);
+      }
+      await _injectCredentialSubmitHook(c);
+      await _injectTdacPhoneSubmitHook(c, uri);
+      if (_looksLikeTdacArrival(uri) && active != null) {
+        final platform = Theme.of(context).platform;
+        final useIosEngine =
+            platform == TargetPlatform.iOS || platform == TargetPlatform.macOS;
+        if (useIosEngine) {
+          await AutofillEngineIos().injectTdacButtonHijack(
+            c,
+            debug: _autofillDebug,
+          );
+        } else {
+          await AutofillEngine().injectTdacButtonHijack(
+            c,
+            debug: _autofillDebug,
+          );
+        }
+      }
+      await _autofillLoginIfSaved(c, uri);
+    }
   }
 
   String _countryLabel(String country) {
