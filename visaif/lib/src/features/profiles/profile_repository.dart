@@ -11,26 +11,7 @@ abstract class ProfileRepository {
 
 class InMemoryProfileRepository implements ProfileRepository {
   final _uuid = const Uuid();
-  final List<PassportProfile> _profiles = [
-    PassportProfile(
-      id: 'seed-1',
-      passportNo: 'EP3061746',
-      issuingCountry: 'CHN',
-      nationality: 'CHINESE',
-      givenName: 'YINHUA',
-      surname: 'FU',
-      middleName: null,
-      sex: 'Female',
-      dateOfBirthIso: '1961-07-16',
-      placeOfBirth: 'HUBEI',
-      placeOfIssue: 'HUBEI',
-      issueDateIso: '2025-04-08',
-      expiryDateIso: '2035-04-07',
-      phone: null,
-      phoneNumbers: const [],
-      email: null,
-    ),
-  ];
+  final List<PassportProfile> _profiles = [];
 
   @override
   PassportProfile add(PassportProfile profile) {
