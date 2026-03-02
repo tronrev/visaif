@@ -791,6 +791,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
 
     try {
       final parsed = await _ocr.parseImage(file.path);
+      if (!mounted) return;
       _onProfileCreated(parsed);
     } catch (e) {
       _toast('Profile creation failed');

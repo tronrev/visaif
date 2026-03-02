@@ -24,11 +24,11 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
         withOverlay: true,
         onControllerCreated: (controller) {
           _controller = controller;
-          _controller?.parsedIds.listen((mrz) {
+          _controller?.onParsed = (mrz) {
             if (_isParsed) return;
             _isParsed = true;
             _onParsed(mrz);
-          });
+          };
         },
       ),
     );
@@ -53,6 +53,7 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
       email: null,
     );
 
+    if (!mounted) return;
     Navigator.pop(context, profile);
   }
 
@@ -62,7 +63,6 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
 
   @override
   void dispose() {
-    _controller?.stopScanning();
     super.dispose();
   }
 }

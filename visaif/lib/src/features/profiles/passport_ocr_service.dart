@@ -73,7 +73,7 @@ print(lines.joined(separator: "\\n"))
 [void][Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]
 [void][Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics.Imaging, ContentType = WindowsRuntime]
 
-async function Run-Ocr {
+function Run-Ocr {
   param(\$path)
   \$file = [Windows.Storage.StorageFile]::GetFileFromPathAsync(\$path).GetAwaiter().GetResult()
   \$stream = \$file.OpenAsync([Windows.Storage.FileAccessMode]::Read).GetAwaiter().GetResult()
