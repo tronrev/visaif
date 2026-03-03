@@ -59,7 +59,7 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
                     CircularProgressIndicator(color: Colors.white),
                     SizedBox(height: 16),
                     Text(
-                      'Reading passport...',
+                      'Analyzing passport image...',
                       style: TextStyle(color: Colors.white, fontSize: 16),
                     ),
                   ],
@@ -88,63 +88,73 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
 
     setState(() => _isProcessing = true);
 
+    TextRecognizer? textRecognizer;
     try {
       // Save cropped image to temp file for ML Kit
       final tempDir = await path_provider.getTemporaryDirectory();
-      final tempFile = File('${tempDir.path}/passport_crop.png');
+      final tempFile = File(
+          '${tempDir.path}/passport_crop_${DateTime.now().millisecondsSinceEpoch}.png');
       await tempFile.writeAsBytes(croppedBytes);
 
       final inputImage = InputImage.fromFilePath(tempFile.path);
-      final textRecognizer = TextRecognizer();
+      textRecognizer = TextRecognizer();
       final recognised = await textRecognizer.processImage(inputImage);
-      await textRecognizer.close();
 
-      // Clean up temp file
+      // Cleanup temp file
       try {
         await tempFile.delete();
       } catch (_) {}
 
-      final rawLines = recognised.text.split('\n');
-      final mrzLines = <String>[];
+      // Robust MRZ Line Extraction
+      final blocks = recognised.blocks.toList();
+      // Sort blocks by their Y position (top to bottom)
+      blocks.sort((a, b) => a.boundingBox.top.compareTo(b.boundingBox.top));
 
-      for (var line in rawLines) {
-        // MRZ lines are uppercase letters, numbers, and '<'
-        // Cleanup: remove spaces and filter for MRZ candidate lines
-        final clean = line.trim().replaceAll(' ', '').toUpperCase();
-        if (clean.length >= 20 && clean.contains('<<')) {
-          mrzLines.add(clean);
+      final mrzCandidates = <String>[];
+      final mrzRegex = RegExp(r'^[A-Z0-9<]+$');
+
+      for (var block in blocks) {
+        for (var line in block.lines) {
+          final clean = line.text.trim().replaceAll(' ', '').toUpperCase();
+          // MRZ lines are usually 44 (Passport), 36 (Visa Type B), or 30 (ID) characters.
+          // We look for strings that are mostly uppercase alphanumeric + fillers.
+          if (clean.length >= 25 && mrzRegex.hasMatch(clean)) {
+            mrzCandidates.add(clean);
+          }
         }
       }
 
-      if (mrzLines.isEmpty) {
+      if (mrzCandidates.isEmpty) {
         _showError(
-            'No MRZ lines detected. Please ensure the lines are clear and aligned.');
+            'No MRZ lines detected. Please ensure the lines are inside the frame and clear.');
         return;
       }
 
-      // Try parsing the extracted lines
-      final result = MRZParser.tryParse(mrzLines);
-      if (result == null) {
-        // One more try: maybe just raw filter of any line > 30 chars
-        final fallbackLines = rawLines
-            .map((e) => e.trim().replaceAll(' ', '').toUpperCase())
-            .where((e) => e.length >= 30)
-            .toList();
+      // Try parsing with all extracted candidate lines
+      var result = MRZParser.tryParse(mrzCandidates);
 
-        final secondTry = MRZParser.tryParse(fallbackLines);
-        if (secondTry == null) {
-          _showError(
-              'Could not parse MRZ. Please adjust alignment and try again.');
-          return;
-        }
-        _onParsed(secondTry);
+      // Fallback: try taking just the last two lines if multiple lines were picked up
+      if (result == null && mrzCandidates.length > 2) {
+        result =
+            MRZParser.tryParse(mrzCandidates.sublist(mrzCandidates.length - 2));
+      }
+
+      // Secondary Fallback: try taking the last three lines (some passports have 3-line MRZ)
+      if (result == null && mrzCandidates.length > 3) {
+        result =
+            MRZParser.tryParse(mrzCandidates.sublist(mrzCandidates.length - 3));
+      }
+
+      if (result == null) {
+        _showError('Could not read MRZ. Please adjust alignment and rotation.');
         return;
       }
 
       _onParsed(result);
     } catch (e) {
-      _showError('Failed to process image: $e');
+      _showError('Processing failed: $e');
     } finally {
+      await textRecognizer?.close();
       if (mounted) {
         setState(() => _isProcessing = false);
       }
@@ -154,7 +164,7 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
   void _showError(String msg) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(msg)),
+      SnackBar(content: Text(msg), duration: const Duration(seconds: 4)),
     );
   }
 
