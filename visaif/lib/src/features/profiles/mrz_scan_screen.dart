@@ -111,15 +111,22 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
       blocks.sort((a, b) => a.boundingBox.top.compareTo(b.boundingBox.top));
 
       final mrzCandidates = <String>[];
-      final mrzRegex = RegExp(r'^[A-Z0-9<]+$');
+      // MRZ lines can contain letters, numbers, and the '<' character.
+      // We also include characters that might be misread as '<' or letters.
+      final mrzNoiseRegex = RegExp(r'[^A-Z0-9<]');
 
       for (var block in blocks) {
         for (var line in block.lines) {
-          final clean = line.text.trim().replaceAll(' ', '').toUpperCase();
-          // MRZ lines are usually 44 (Passport), 36 (Visa Type B), or 30 (ID) characters.
-          // We look for strings that are mostly uppercase alphanumeric + fillers.
-          if (clean.length >= 25 && mrzRegex.hasMatch(clean)) {
-            mrzCandidates.add(clean);
+          // 1. Basic cleanup: trim, remove spaces, uppercase
+          var text = line.text.trim().replaceAll(' ', '').toUpperCase();
+
+          // 2. Remove common OCR artifacts like dots, commas, pipes, etc.
+          // These often appear at the end of lines or between sections.
+          text = text.replaceAll(mrzNoiseRegex, '');
+
+          // MRZ lines are usually 44 (Passport, TD3), 36 (Visa, TD2), or 30 (ID card, TD1) characters.
+          if (text.length >= 25) {
+            mrzCandidates.add(text);
           }
         }
       }
