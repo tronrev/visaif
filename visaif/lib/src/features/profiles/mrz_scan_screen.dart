@@ -104,21 +104,40 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
         await tempFile.delete();
       } catch (_) {}
 
-      final lines = recognised.text
-          .split('\n')
-          .map((e) => e.trim().replaceAll(' ', ''))
-          .where((e) => e.length >= 30)
-          .toList();
+      final rawLines = recognised.text.split('\n');
+      final mrzLines = <String>[];
 
-      if (lines.isEmpty) {
-        _showError('No MRZ lines found in the image. Try adjusting the crop.');
+      for (var line in rawLines) {
+        // MRZ lines are uppercase letters, numbers, and '<'
+        // Cleanup: remove spaces and filter for MRZ candidate lines
+        final clean = line.trim().replaceAll(' ', '').toUpperCase();
+        if (clean.length >= 20 && clean.contains('<<')) {
+          mrzLines.add(clean);
+        }
+      }
+
+      if (mrzLines.isEmpty) {
+        _showError(
+            'No MRZ lines detected. Please ensure the lines are clear and aligned.');
         return;
       }
 
-      final result = MRZParser.tryParse(lines);
+      // Try parsing the extracted lines
+      final result = MRZParser.tryParse(mrzLines);
       if (result == null) {
-        _showError(
-            'Could not parse MRZ from the image. Ensure MRZ lines are visible.');
+        // One more try: maybe just raw filter of any line > 30 chars
+        final fallbackLines = rawLines
+            .map((e) => e.trim().replaceAll(' ', '').toUpperCase())
+            .where((e) => e.length >= 30)
+            .toList();
+
+        final secondTry = MRZParser.tryParse(fallbackLines);
+        if (secondTry == null) {
+          _showError(
+              'Could not parse MRZ. Please adjust alignment and try again.');
+          return;
+        }
+        _onParsed(secondTry);
         return;
       }
 
