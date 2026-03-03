@@ -5,3 +5,5 @@ visaif/.flutter-plugins-dependencies
 visaif/windows/flutter/generated_plugins.cmake
 visaif/windows/flutter/generated_plugin_registrant.cc
 visaif/pubspec.lock
+visaif/ios/Podfile.lock
+memory/
