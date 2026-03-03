@@ -43,7 +43,8 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
       givenName: mrz.givenNames,
       surname: mrz.surnames,
       middleName: null,
-      sex: mrz.sex.name.split('.').last,
+      sex: mrz.sex.name[0].toUpperCase() +
+          mrz.sex.name.substring(1).toLowerCase(),
       dateOfBirthIso: _formatDate(mrz.birthDate),
       placeOfBirth: null,
       issueDateIso: null,

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:mrz_parser/mrz_parser.dart';
 import 'package:visaif/src/features/profiles/profile.dart';
+import 'package:windows_ocr/windows_ocr.dart' as win_ocr;
 
 class PassportOcrService {
   final _textRecognizer = TextRecognizer();
@@ -18,7 +19,7 @@ class PassportOcrService {
     if (Platform.isMacOS) {
       text = await _runMacOSSwiftOcr(imagePath);
     } else if (Platform.isWindows) {
-      text = await _runWindowsPowerShellOcr(imagePath);
+      return await _runWindowsOcr(imagePath);
     } else if (Platform.isIOS || Platform.isAndroid) {
       text = await _runMobileMlKitOcr(imagePath);
     } else {
@@ -65,43 +66,49 @@ print(lines.joined(separator: "\\n"))
     return run.stdout.toString();
   }
 
-  Future<String> _runWindowsPowerShellOcr(String imagePath) async {
-    // Escape single quotes for PowerShell
-    final escapedPath = imagePath.replaceAll("'", "''");
-    final psCommand = '''
-[void][Windows.Media.Ocr.OcrEngine, Windows.Media.Ocr, ContentType = WindowsRuntime]
-[void][Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]
-[void][Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics.Imaging, ContentType = WindowsRuntime]
-
-function Run-Ocr {
-  param(\$path)
-  \$file = [Windows.Storage.StorageFile]::GetFileFromPathAsync(\$path).GetAwaiter().GetResult()
-  \$stream = \$file.OpenAsync([Windows.Storage.FileAccessMode]::Read).GetAwaiter().GetResult()
-  \$decoder = [Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync(\$stream).GetAwaiter().GetResult()
-  \$bitmap = \$decoder.GetSoftwareBitmapAsync().GetAwaiter().GetResult()
-  
-  \$engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
-  if (\$null -eq \$engine) {
-    throw "OCR Engine could not be created."
-  }
-  
-  \$result = \$engine.RecognizeAsync(\$bitmap).GetAwaiter().GetResult()
-  return \$result.Text
-}
-
-try {
-  Run-Ocr -path '$escapedPath'
-} catch {
-  Write-Error \$_
-  exit 1
-}
-''';
-
-    final run = await Process.run('powershell', ['-Command', psCommand]);
-    if (run.exitCode != 0) {
-      throw Exception('Windows OCR failed: ${run.stderr}');
+  Future<PassportProfile> _runWindowsOcr(String imagePath) async {
+    final mrz = await win_ocr.WindowsOcr.getMrz(imagePath);
+    if (mrz == null) {
+      throw Exception('Could not extract MRZ from image on Windows');
     }
-    return run.stdout.toString();
+
+    // windows_ocr Mrz fields map almost directly.
+    // Format dates from YYMMDD to YYYY-MM-DD
+    String formatDate(String mrzDate) {
+      if (mrzDate.length != 6) return mrzDate;
+      try {
+        final year = int.parse(mrzDate.substring(0, 2));
+        final month = mrzDate.substring(2, 4);
+        final day = mrzDate.substring(4, 6);
+
+        // Heuristic for century
+        final currentYear = DateTime.now().year % 100;
+        final century = year <= currentYear + 10 ? '20' : '19';
+        return '$century${year.toString().padLeft(2, '0')}-$month-$day';
+      } catch (e) {
+        return mrzDate;
+      }
+    }
+
+    return PassportProfile(
+      id: '',
+      passportNo: mrz.docNumber,
+      issuingCountry: mrz.country,
+      nationality: mrz.nationality,
+      givenName: mrz.name,
+      surname: mrz.lastName,
+      middleName: null,
+      sex: mrz.sex.isEmpty
+          ? 'Unknown'
+          : (mrz.sex.toUpperCase().startsWith('M') ? 'Male' : 'Female'),
+      dateOfBirthIso: formatDate(mrz.birthDate),
+      placeOfBirth: null,
+      issueDateIso: null,
+      expiryDateIso: formatDate(mrz.expDate),
+      phone: null,
+      phoneNumbers: const [],
+      email: null,
+    );
   }
 
   Future<String> _runMobileMlKitOcr(String imagePath) async {
@@ -132,7 +139,8 @@ try {
         givenName: mrzResult.givenNames,
         surname: mrzResult.surnames,
         middleName: null,
-        sex: mrzResult.sex.name.split('.').last,
+        sex: mrzResult.sex.name[0].toUpperCase() +
+            mrzResult.sex.name.substring(1).toLowerCase(),
         dateOfBirthIso: _formatDate(mrzResult.birthDate),
         placeOfBirth: null,
         issueDateIso: null,

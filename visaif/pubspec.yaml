@@ -1,10 +1,10 @@
 name: visaif
 description: Standalone visa autofill browser with passport profiles.
-publish_to: 'none'
+publish_to: "none"
 version: 0.1.0+5
 
 environment:
-  sdk: '>=3.3.0 <4.0.0'
+  sdk: ">=3.3.0 <4.0.0"
 
 dependencies:
   flutter:
@@ -20,6 +20,9 @@ dependencies:
   google_mlkit_text_recognition: ^0.15.1
   flutter_mrz_scanner: ^2.2.1
   mrz_parser: ^2.0.1
+  xml: ^6.1.0
+  windows_ocr:
+    path: D:/SRC/26/ekrem-qb/windows_ocr
 
 dev_dependencies:
   flutter_test:
