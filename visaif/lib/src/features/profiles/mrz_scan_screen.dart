@@ -1,10 +1,13 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_mrz_scanner/flutter_mrz_scanner.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:mrz_parser/mrz_parser.dart';
+import 'package:path_provider/path_provider.dart' as path_provider;
+import 'package:visaif/src/features/profiles/passport_crop_screen.dart';
 import 'package:visaif/src/features/profiles/profile.dart';
 
 class MrzScanScreen extends StatefulWidget {
@@ -71,15 +74,35 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
   Future<void> _pickFromAlbum() async {
     final picker = ImagePicker();
     final picked = await picker.pickImage(source: ImageSource.gallery);
-    if (picked == null) return;
+    if (picked == null || !mounted) return;
+
+    // Navigate to crop screen
+    final croppedBytes = await Navigator.push<Uint8List>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PassportCropScreen(imagePath: picked.path),
+      ),
+    );
+
+    if (croppedBytes == null || !mounted) return;
 
     setState(() => _isProcessing = true);
 
     try {
-      final inputImage = InputImage.fromFilePath(picked.path);
+      // Save cropped image to temp file for ML Kit
+      final tempDir = await path_provider.getTemporaryDirectory();
+      final tempFile = File('${tempDir.path}/passport_crop.png');
+      await tempFile.writeAsBytes(croppedBytes);
+
+      final inputImage = InputImage.fromFilePath(tempFile.path);
       final textRecognizer = TextRecognizer();
       final recognised = await textRecognizer.processImage(inputImage);
       await textRecognizer.close();
+
+      // Clean up temp file
+      try {
+        await tempFile.delete();
+      } catch (_) {}
 
       final lines = recognised.text
           .split('\n')
@@ -88,13 +111,14 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
           .toList();
 
       if (lines.isEmpty) {
-        _showError('No MRZ lines found in the image');
+        _showError('No MRZ lines found in the image. Try adjusting the crop.');
         return;
       }
 
       final result = MRZParser.tryParse(lines);
       if (result == null) {
-        _showError('Could not parse MRZ from the image');
+        _showError(
+            'Could not parse MRZ from the image. Ensure MRZ lines are visible.');
         return;
       }
 
