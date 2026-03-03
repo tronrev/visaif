@@ -10,6 +10,7 @@ import 'package:visaif/src/features/browser/autofill/autofill_engine_ios.dart';
 import 'package:visaif/src/features/browser/cookie_store.dart';
 import 'package:visaif/src/features/browser/country_bookmarks.dart';
 import 'package:visaif/src/features/browser/credential_store.dart';
+import 'package:visaif/src/features/profiles/mrz_scan_screen.dart';
 import 'package:visaif/src/features/profiles/passport_ocr_service.dart';
 import 'package:visaif/src/features/profiles/profile.dart';
 import 'package:visaif/src/features/profiles/profile_providers.dart';
@@ -162,7 +163,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                   Expanded(
                     child: DropdownButtonHideUnderline(
                       child: DropdownButtonFormField<String>(
-                        value: activeId,
+                        initialValue: activeId,
                         isExpanded: true,
                         decoration: const InputDecoration(
                           border: OutlineInputBorder(),
@@ -195,6 +196,13 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                     onPressed: _createProfile,
                     icon: const Icon(Icons.person_add_alt_1),
                   ),
+                  if (Theme.of(context).platform == TargetPlatform.iOS ||
+                      Theme.of(context).platform == TargetPlatform.android)
+                    IconButton(
+                      tooltip: 'Live scan MRZ',
+                      onPressed: _liveScan,
+                      icon: const Icon(Icons.camera_alt),
+                    ),
                 ],
               ),
               trailing: Row(
@@ -751,6 +759,26 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
     _toast('Saved TDAC phone to current profile');
   }
 
+  Future<void> _liveScan() async {
+    final result = await Navigator.push<PassportProfile>(
+      context,
+      MaterialPageRoute(builder: (c) => const MrzScanScreen()),
+    );
+    if (result == null) return;
+
+    _onProfileCreated(result);
+  }
+
+  void _onProfileCreated(PassportProfile profile) {
+    ref.read(profilesProvider.notifier).add(profile);
+    final updated = ref.read(profilesProvider);
+    final match = updated.lastOrNull;
+    if (match != null) {
+      ref.read(activeProfileIdProvider.notifier).state = match.id;
+    }
+    _toast('Created profile: ${profile.passportNo}');
+  }
+
   Future<void> _createProfile() async {
     const typeGroup = XTypeGroup(
       label: 'images',
@@ -763,14 +791,8 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
 
     try {
       final parsed = await _ocr.parseImage(file.path);
-      ref.read(profilesProvider.notifier).add(parsed);
-
-      final updated = ref.read(profilesProvider);
-      final match = updated.lastOrNull;
-      if (match != null) {
-        ref.read(activeProfileIdProvider.notifier).state = match.id;
-      }
-      _toast('Created profile from passport image');
+      if (!mounted) return;
+      _onProfileCreated(parsed);
     } catch (e) {
       _toast('Profile creation failed');
       if (!mounted) return;

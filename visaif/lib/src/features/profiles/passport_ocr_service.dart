@@ -1,9 +1,35 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
+import 'package:mrz_parser/mrz_parser.dart';
 import 'package:visaif/src/features/profiles/profile.dart';
+import 'package:windows_ocr/windows_ocr.dart' as win_ocr;
 
 class PassportOcrService {
+  final _textRecognizer = TextRecognizer();
+
   Future<PassportProfile> parseImage(String imagePath) async {
+    if (kIsWeb) {
+      throw UnimplementedError('OCR not supported on Web yet');
+    }
+
+    String text = '';
+
+    if (Platform.isMacOS) {
+      text = await _runMacOSSwiftOcr(imagePath);
+    } else if (Platform.isWindows) {
+      return await _runWindowsOcr(imagePath);
+    } else if (Platform.isIOS || Platform.isAndroid) {
+      text = await _runMobileMlKitOcr(imagePath);
+    } else {
+      throw UnsupportedError('Platform not supported for OCR');
+    }
+
+    return parseFromText(text);
+  }
+
+  Future<String> _runMacOSSwiftOcr(String imagePath) async {
     const script = '''
 import Foundation
 import Vision
@@ -35,137 +61,104 @@ print(lines.joined(separator: "\\n"))
 
     final run = await Process.run('swift', ['-e', script, imagePath]);
     if (run.exitCode != 0) {
-      throw Exception('OCR failed: ${run.stderr}');
+      throw Exception('macOS OCR failed: ${run.stderr}');
     }
-
-    final text = (run.stdout ?? '').toString();
-    return parseFromText(text);
+    return run.stdout.toString();
   }
 
-  PassportProfile parseFromText(String text) {
-    final lines = text
-        .split('\n')
-        .map((e) => e.trim())
-        .where((e) => e.isNotEmpty)
-        .toList();
-    final upper = lines.map((e) => e.toUpperCase()).toList();
-
-    String findIssuingCountry() {
-      final mrzMatch = upper.where((l) => l.contains('<<')).toList();
-      if (mrzMatch.isEmpty) return 'CHN'; // Fallback
-      final row1 = mrzMatch.first;
-      // Format: P<CCC... where CCC is the 3-letter country code
-      if (row1.startsWith('P') && row1.length >= 5) {
-        return row1.substring(2, 5);
-      }
-      return 'CHN';
+  Future<PassportProfile> _runWindowsOcr(String imagePath) async {
+    final mrz = await win_ocr.WindowsOcr.getMrz(imagePath);
+    if (mrz == null) {
+      throw Exception('Could not extract MRZ from image on Windows');
     }
 
-    String findPassportNo() {
-      final joined = upper.join(' ');
-      final m = RegExp(r'\b([A-Z]{1,2}\d{7,8})\b').firstMatch(joined);
-      return m?.group(1) ?? '';
-    }
+    // windows_ocr Mrz fields map almost directly.
+    // Format dates from YYMMDD to YYYY-MM-DD
+    String formatDate(String mrzDate) {
+      if (mrzDate.length != 6) return mrzDate;
+      try {
+        final year = int.parse(mrzDate.substring(0, 2));
+        final month = mrzDate.substring(2, 4);
+        final day = mrzDate.substring(4, 6);
 
-    String findNationality() {
-      for (final line in upper) {
-        if (line.contains('NATIONALITY')) {
-          final cleaned =
-              line.replaceAll('NATIONALITY', '').replaceAll(':', '').trim();
-          if (cleaned.isNotEmpty) return cleaned.split(' ').last;
-        }
-        if (line.contains('/CHINESE') || line.endsWith('CHINESE'))
-          return 'CHINESE';
-      }
-      return 'UNKNOWN';
-    }
-
-    String findNationalityFromMrz() {
-      final mrzMatch = upper.where((l) => l.contains('<<')).toList();
-      if (mrzMatch.length < 2) return 'UNKNOWN';
-      final row2 = mrzMatch[1];
-      // Row 2 of Type 3 MRZ: NNNNNNNNNCCCDDDDDDDM... where CCC is the 3-letter nationality code starting at position 10 (0-indexed)
-      if (row2.length >= 15) {
-        final code = row2.substring(10, 13).replaceAll('<', '').trim();
-        if (code.isNotEmpty) return code;
-      }
-      return 'UNKNOWN';
-    }
-
-    String findSex() {
-      final joined = upper.join(' ');
-      if (joined.contains(' FEMALE ') || joined.contains(' F '))
-        return 'Female';
-      if (joined.contains(' MALE ') || joined.contains(' M ')) return 'Male';
-      return 'Female';
-    }
-
-    String findDate(RegExp reg) {
-      final joined = upper.join(' ');
-      final m = reg.firstMatch(joined);
-      if (m == null) return '';
-      final day = m.group(1)!.padLeft(2, '0');
-      final mon = m.group(2)!.toUpperCase();
-      final yr = m.group(3)!;
-      const mm = {
-        'JAN': '01',
-        'FEB': '02',
-        'MAR': '03',
-        'APR': '04',
-        'MAY': '05',
-        'JUN': '06',
-        'JUL': '07',
-        'AUG': '08',
-        'SEP': '09',
-        'OCT': '10',
-        'NOV': '11',
-        'DEC': '12'
-      };
-      return '$yr-${mm[mon] ?? '01'}-$day';
-    }
-
-    String findMrzName(String countryCode) {
-      final mrz = upper.where((l) => l.contains('<<')).toList();
-      if (mrz.isEmpty) return '';
-      final row = mrz.first;
-      final prefix = 'P$countryCode';
-      final cleaned = row.replaceAll('<', ' ').replaceAll(prefix, '').trim();
-      return cleaned;
-    }
-
-    final countryCode = findIssuingCountry();
-    final mrzName = findMrzName(countryCode);
-    final mrzNationality = findNationalityFromMrz();
-    final displayNationality = findNationality();
-    String given = 'UNKNOWN';
-    String surname = 'UNKNOWN';
-    if (mrzName.isNotEmpty) {
-      final parts =
-          mrzName.split(RegExp(r'\s+')).where((e) => e.isNotEmpty).toList();
-      if (parts.length >= 2) {
-        surname = parts.first;
-        given = parts.sublist(1).join(' ');
+        // Heuristic for century
+        final currentYear = DateTime.now().year % 100;
+        final century = year <= currentYear + 10 ? '20' : '19';
+        return '$century${year.toString().padLeft(2, '0')}-$month-$day';
+      } catch (e) {
+        return mrzDate;
       }
     }
 
     return PassportProfile(
       id: '',
-      passportNo: findPassportNo(),
-      issuingCountry: countryCode,
-      nationality:
-          displayNationality != 'UNKNOWN' ? displayNationality : mrzNationality,
-      givenName: given,
-      surname: surname,
+      passportNo: mrz.docNumber,
+      issuingCountry: mrz.country,
+      nationality: mrz.nationality,
+      givenName: mrz.name,
+      surname: mrz.lastName,
       middleName: null,
-      sex: findSex(),
-      dateOfBirthIso: findDate(RegExp(
-          r'(\d{1,2})\s*(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)\s*(19\d{2}|20\d{2})')),
+      sex: mrz.sex.isEmpty
+          ? 'Unknown'
+          : (mrz.sex.toUpperCase().startsWith('M') ? 'Male' : 'Female'),
+      dateOfBirthIso: formatDate(mrz.birthDate),
       placeOfBirth: null,
       issueDateIso: null,
-      expiryDateIso: '2035-04-07',
+      expiryDateIso: formatDate(mrz.expDate),
       phone: null,
       phoneNumbers: const [],
       email: null,
     );
+  }
+
+  Future<String> _runMobileMlKitOcr(String imagePath) async {
+    final inputImage = InputImage.fromFilePath(imagePath);
+    final recognizedText = await _textRecognizer.processImage(inputImage);
+    return recognizedText.text;
+  }
+
+  PassportProfile parseFromText(String text) {
+    final lines = text
+        .split('\n')
+        .map((e) => e.trim().replaceAll(' ', ''))
+        .where(
+            (e) => e.length >= 30) // MRZ lines are usually 30, 36, or 44 chars
+        .toList();
+
+    if (lines.isEmpty) {
+      throw Exception('No MRZ lines found in OCR text');
+    }
+
+    try {
+      final mrzResult = MRZParser.parse(lines);
+      return PassportProfile(
+        id: '',
+        passportNo: mrzResult.documentNumber,
+        issuingCountry: mrzResult.countryCode,
+        nationality: mrzResult.nationalityCountryCode,
+        givenName: mrzResult.givenNames,
+        surname: mrzResult.surnames,
+        middleName: null,
+        sex: mrzResult.sex.name[0].toUpperCase() +
+            mrzResult.sex.name.substring(1).toLowerCase(),
+        dateOfBirthIso: _formatDate(mrzResult.birthDate),
+        placeOfBirth: null,
+        issueDateIso: null,
+        expiryDateIso: _formatDate(mrzResult.expiryDate),
+        phone: null,
+        phoneNumbers: const [],
+        email: null,
+      );
+    } catch (e) {
+      throw Exception('MRZ parsing failed: \$e');
+    }
+  }
+
+  String _formatDate(DateTime date) {
+    return "\${date.year}-\${date.month.toString().padLeft(2, '0')}-\${date.day.toString().padLeft(2, '0')}";
+  }
+
+  void dispose() {
+    _textRecognizer.close();
   }
 }
