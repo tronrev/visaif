@@ -42,9 +42,15 @@ post_install do |installer|
     target.build_configurations.each do |config|
       config.build_settings['DEBUG_INFORMATION_FORMAT'] = 'dwarf-with-dsym'
       
-      # MLKit CCTPolicyVending_API fix for static linkage
-      if ['GoogleDataTransport', 'MLKitCommon', 'MLKitVision', 'MLKitTextRecognition', 'MLKitTextRecognitionCommon'].include?(target.name)
-        config.build_settings['OTHER_LDFLAGS'] ||= ['$(inherited)', '-all_load']
+      # MLKit binding fix (CCTPolicyVending_API)
+      # Some pods need -all_load to prevent stripping internal services in static linkage
+      if target.name.start_with?('MLKit') || target.name == 'GoogleDataTransport' || target.name == 'google_mlkit_commons' || target.name == 'google_mlkit_text_recognition'
+        existing_flags = config.build_settings['OTHER_LDFLAGS'] || ['$(inherited)']
+        if existing_flags.is_a?(String)
+          config.build_settings['OTHER_LDFLAGS'] = existing_flags + ' -all_load' unless existing_flags.include?('-all_load')
+        else
+          config.build_settings['OTHER_LDFLAGS'] << '-all_load' unless existing_flags.include?('-all_load')
+        end
       end
     end
   end
