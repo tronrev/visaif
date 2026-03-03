@@ -1,8 +1,9 @@
 import UIKit
 import AVFoundation
-import SwiftyTesseract
 import AudioToolbox
 import Vision
+import MLKitTextRecognition
+import MLKitVision
 
 public protocol MRZScannerViewDelegate: class {
     func onParse(_ parsed: String?)
@@ -10,7 +11,7 @@ public protocol MRZScannerViewDelegate: class {
     func onPhoto(_ data: Data?)
 }
 public class MRZScannerView: UIView {
-    fileprivate let tesseract = SwiftyTesseract(language: .custom("ocrb"), bundle: Bundle(url: Bundle(for: MRZScannerView.self).url(forResource: "TraineedDataBundle", withExtension: "bundle")!)!, engineMode: .tesseractLstmCombined)
+    fileprivate let textRecognizer = TextRecognizer.textRecognizer(options: TextRecognizerOptions())
     
     fileprivate let captureSession = AVCaptureSession()
     fileprivate let videoOutput = AVCaptureVideoDataOutput()
@@ -77,12 +78,17 @@ public class MRZScannerView: UIView {
     }
     
     // MARK: MRZ
-    fileprivate func mrz(from cgImage: CGImage) -> String? {
-        let mrzTextImage = UIImage(cgImage: cgImage)
+    fileprivate func mrz(from cgImage: CGImage, completion: @escaping (String?) -> Void) {
+        let visionImage = VisionImage(image: UIImage(cgImage: cgImage))
+        visionImage.orientation = .up
         
-        var recognizedString: String?
-        tesseract.performOCR(on: mrzTextImage) { recognizedString = $0 }
-        return recognizedString
+        textRecognizer.process(visionImage) { result, error in
+            guard error == nil, let result = result else {
+                completion(nil)
+                return
+            }
+            completion(result.text)
+        }
     }
     
     // MARK: Document Image from Photo cropping
@@ -235,8 +241,12 @@ extension MRZScannerView: AVCaptureVideoDataOutputSampleBufferDelegate {
             }
             
             if let mrzTextImage = documentImage.cropping(to: mrzRegionRect) {
-                if let mrzResult = self.mrz(from: mrzTextImage) {
-                    self.delegate?.onParse(mrzResult)
+                self.mrz(from: mrzTextImage) { mrzResult in
+                    if let mrzResult = mrzResult {
+                        DispatchQueue.main.async {
+                            self.delegate?.onParse(mrzResult)
+                        }
+                    }
                 }
             }
         }

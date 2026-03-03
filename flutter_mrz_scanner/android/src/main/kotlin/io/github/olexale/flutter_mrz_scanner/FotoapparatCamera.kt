@@ -4,7 +4,9 @@ import android.content.Context
 import android.graphics.*
 import androidx.annotation.NonNull
 import androidx.core.content.ContextCompat
-import com.googlecode.tesseract.android.TessBaseAPI
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import io.flutter.plugin.common.MethodChannel
 import io.fotoapparat.Fotoapparat
 import io.fotoapparat.configuration.CameraConfiguration
@@ -15,15 +17,12 @@ import io.fotoapparat.selector.off
 import io.fotoapparat.selector.torch
 import io.fotoapparat.view.CameraView
 import java.io.ByteArrayOutputStream
-import java.io.File
-import java.io.IOException
 
 
 class FotoapparatCamera constructor(
     val context: Context,
     var messenger: MethodChannel) {
-    private val DEFAULT_PAGE_SEG_MODE = TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK
-    private var cachedTessData: File? = null
+    private val textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     private var mainExecutor = ContextCompat.getMainExecutor(context)
 
     val cameraView = CameraView(context)
@@ -39,12 +38,6 @@ class FotoapparatCamera constructor(
         view = cameraView,
         cameraConfiguration = configuration
     )
-
-    init {
-        if (cachedTessData == null) {
-            cachedTessData = getFileFromAssets(context, fileName = "ocrb.traineddata")
-        }
-    }
 
     fun flashlightOn() {
         fotoapparat.updateConfiguration(UpdateConfiguration(flashMode = torch()))
@@ -94,11 +87,15 @@ class FotoapparatCamera constructor(
     private fun processFrame(frame: Frame) {
         val bitmap = getImage(frame)
         val cropped = calculateCutoutRect(bitmap, true)
-        val mrz = scanMRZ(cropped)
-        val fixedMrz = extractMRZ(mrz)
-        mainExecutor.execute {
-            messenger.invokeMethod("onParsed", fixedMrz)
-        }
+        val inputImage = InputImage.fromBitmap(cropped, 0)
+        textRecognizer.process(inputImage)
+            .addOnSuccessListener { visionText ->
+                val fixedMrz = extractMRZ(visionText.text)
+                mainExecutor.execute {
+                    messenger.invokeMethod("onParsed", fixedMrz)
+                }
+            }
+            .addOnFailureListener { /* silently ignore frame failures */ }
     }
 
     private fun getImage(frame: Frame): Bitmap {
@@ -116,16 +113,6 @@ class FotoapparatCamera constructor(
         return Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
     }
 
-    private fun scanMRZ(bitmap: Bitmap): String {
-        val baseApi = TessBaseAPI()
-        baseApi.init(context.cacheDir.absolutePath, "ocrb")
-        baseApi.pageSegMode = DEFAULT_PAGE_SEG_MODE
-        baseApi.setImage(bitmap)
-        val mrz = baseApi.utF8Text
-        baseApi.stop()
-        return mrz
-    }
-
     private fun extractMRZ(input: String): String {
         val lines = input.split("\n")
         val mrzLength = lines.last().length
@@ -134,19 +121,7 @@ class FotoapparatCamera constructor(
         return mrz
     }
 
-    @Throws(IOException::class)
-    fun getFileFromAssets(context: Context, fileName: String): File {
-        val directory = File(context.cacheDir, "tessdata/")
-        directory.mkdir()
-        return File(directory, fileName)
-            .also { file ->
-                file.outputStream().use { cache ->
-                    context.assets.open(fileName).use { stream ->
-                        stream.copyTo(cache)
-                    }
-                }
-            }
-    }
+
 
     private fun calculateCutoutRect(bitmap: Bitmap, cropToMRZ: Boolean): Bitmap {
         val documentFrameRatio = 1.42 // Passport's size (ISO/IEC 7810 ID-3) is 125mm × 88mm
