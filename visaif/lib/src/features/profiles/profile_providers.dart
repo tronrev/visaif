@@ -1,12 +1,19 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:visaif/src/features/profiles/profile.dart';
 import 'package:visaif/src/features/profiles/profile_repository.dart';
 
-final profileRepositoryProvider = Provider<ProfileRepository>((ref) {
-  return InMemoryProfileRepository();
+final sharedPreferencesProvider = Provider<SharedPreferences>((ref) {
+  throw UnimplementedError();
 });
 
-final profilesProvider = StateNotifierProvider<ProfilesController, List<PassportProfile>>((ref) {
+final profileRepositoryProvider = Provider<ProfileRepository>((ref) {
+  final prefs = ref.watch(sharedPreferencesProvider);
+  return SharedPrefsProfileRepository(prefs);
+});
+
+final profilesProvider =
+    StateNotifierProvider<ProfilesController, List<PassportProfile>>((ref) {
   final repo = ref.read(profileRepositoryProvider);
   return ProfilesController(repo);
 });
@@ -21,18 +28,18 @@ class ProfilesController extends StateNotifier<List<PassportProfile>> {
 
   final ProfileRepository _repo;
 
-  void add(PassportProfile profile) {
-    _repo.add(profile);
+  Future<void> add(PassportProfile profile) async {
+    await _repo.add(profile);
     state = _repo.list();
   }
 
-  void addPhoneNumber(String id, String phoneNumber) {
-    _repo.addPhoneNumber(id, phoneNumber);
+  Future<void> addPhoneNumber(String id, String phoneNumber) async {
+    await _repo.addPhoneNumber(id, phoneNumber);
     state = _repo.list();
   }
 
-  void remove(String id) {
-    _repo.delete(id);
+  Future<void> remove(String id) async {
+    await _repo.delete(id);
     state = _repo.list();
   }
 }
