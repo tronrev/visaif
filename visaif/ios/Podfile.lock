@@ -143,6 +143,6 @@ SPEC CHECKSUMS:
   PromisesObjC: f5707f49cb48b9636751c5b2e7d227e43fba9f47
   shared_preferences_foundation: 7036424c3d8ec98dfe75ff1667cb0cd531ec82bb
 
-PODFILE CHECKSUM: b51cc89be25c96407c7d64efdb88da76cecd7d7c
+PODFILE CHECKSUM: 68b6b71cbe545031c24cffef32a8e56fa3befac9
 
 COCOAPODS: 1.16.2
