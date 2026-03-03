@@ -29,6 +29,7 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
             _isParsed = true;
             _onParsed(mrz);
           };
+          _controller?.startPreview();
         },
       ),
     );
