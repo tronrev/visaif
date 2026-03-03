@@ -15,7 +15,7 @@ A new Flutter plugin.
   s.source           = { :path => '.' }
   s.source_files = 'Classes/**/*'
   s.dependency 'Flutter'
-  s.dependency 'GoogleMLKit/TextRecognition', '7.0.0'
+  s.dependency 'GoogleMLKit/TextRecognition'
   s.platform = :ios, '15.5'
   # s.resource_bundles = {"TraineedDataBundle" => ["tessdata/*"] }
 
