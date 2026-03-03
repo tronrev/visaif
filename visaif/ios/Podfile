@@ -45,11 +45,12 @@ post_install do |installer|
       # MLKit binding fix (CCTPolicyVending_API)
       # Some pods need -all_load to prevent stripping internal services in static linkage
       if target.name.start_with?('MLKit') || target.name == 'GoogleDataTransport' || target.name == 'google_mlkit_commons' || target.name == 'google_mlkit_text_recognition'
-        existing_flags = config.build_settings['OTHER_LDFLAGS'] || ['$(inherited)']
-        if existing_flags.is_a?(String)
-          config.build_settings['OTHER_LDFLAGS'] = existing_flags + ' -all_load' unless existing_flags.include?('-all_load')
+        flags = config.build_settings['OTHER_LDFLAGS'] || ['$(inherited)']
+        if flags.is_a?(String)
+          config.build_settings['OTHER_LDFLAGS'] = flags + ' -all_load' unless flags.include?('-all_load')
         else
-          config.build_settings['OTHER_LDFLAGS'] << '-all_load' unless existing_flags.include?('-all_load')
+          flags << '-all_load' unless flags.include?('-all_load')
+          config.build_settings['OTHER_LDFLAGS'] = flags
         end
       end
     end
