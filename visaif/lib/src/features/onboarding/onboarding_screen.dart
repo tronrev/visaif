@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:visaif/src/features/profiles/mrz_scan_screen.dart';
 import 'package:visaif/src/features/profiles/passport_ocr_service.dart';
+import 'package:visaif/src/features/profiles/profile.dart';
 import 'package:visaif/src/features/profiles/profile_providers.dart';
 
 class OnboardingScreen extends ConsumerStatefulWidget {
@@ -26,38 +28,62 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   }
 
   Future<void> _importPassport() async {
-    const typeGroup = XTypeGroup(
-      label: 'images',
-      extensions: ['jpg', 'jpeg', 'png', 'heic'],
-    );
-    final file = await openFile(acceptedTypeGroups: [typeGroup]);
-    if (file == null) return;
+    final platform = Theme.of(context).platform;
+    final isMobileOrMac =
+        platform == TargetPlatform.iOS ||
+        platform == TargetPlatform.macOS ||
+        platform == TargetPlatform.android;
 
-    setState(() => _isProcessing = true);
+    if (isMobileOrMac) {
+      final result = await Navigator.push<PassportProfile>(
+        context,
+        MaterialPageRoute(builder: (c) => const MrzScanScreen()),
+      );
+      if (result != null) {
+        _onProfileCreated(result);
+        if (mounted) {
+          await _completeOnboarding(context);
+        }
+      }
+    } else {
+      // Windows or other - use file picker + OCR
+      const typeGroup = XTypeGroup(
+        label: 'images',
+        extensions: ['jpg', 'jpeg', 'png', 'heic'],
+      );
+      final file = await openFile(acceptedTypeGroups: [typeGroup]);
+      if (file == null) return;
 
-    try {
-      final parsed = await _ocr.parseImage(file.path);
-      ref.read(profilesProvider.notifier).add(parsed);
+      setState(() => _isProcessing = true);
 
-      final updated = ref.read(profilesProvider);
-      final match = updated.lastOrNull;
-      if (match != null) {
-        ref.read(activeProfileIdProvider.notifier).state = match.id;
-      }
+      try {
+        final parsed = await _ocr.parseImage(file.path);
+        _onProfileCreated(parsed);
 
-      if (mounted) {
-        await _completeOnboarding(context);
+        if (mounted) {
+          await _completeOnboarding(context);
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Could not parse passport image: $e')),
+          );
+        }
+      } finally {
+        if (mounted) {
+          setState(() => _isProcessing = false);
+        }
       }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not parse passport image: $e')),
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _isProcessing = false);
-      }
+    }
+  }
+
+  void _onProfileCreated(PassportProfile profile) {
+    ref.read(profilesProvider.notifier).add(profile);
+
+    final updated = ref.read(profilesProvider);
+    final match = updated.lastOrNull;
+    if (match != null) {
+      ref.read(activeProfileIdProvider.notifier).state = match.id;
     }
   }
 
@@ -102,10 +128,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                 const SizedBox(height: 20),
                 const Text(
                   'Your intelligent companion for visa applications. Autofill forms instantly using your passport data.',
-                  style: TextStyle(
-                    color: Colors.white70,
-                    fontSize: 18,
-                  ),
+                  style: TextStyle(color: Colors.white70, fontSize: 18),
                   textAlign: TextAlign.center,
                 ),
                 const Spacer(),
@@ -139,10 +162,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     onPressed: () => _completeOnboarding(context),
                     child: const Text(
                       'Skip for now',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 16,
-                      ),
+                      style: TextStyle(color: Colors.white, fontSize: 16),
                     ),
                   ),
                 ],

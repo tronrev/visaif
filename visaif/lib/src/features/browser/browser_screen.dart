@@ -100,15 +100,16 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
     _toast('Saved startup bookmark');
 
     if (!mounted) return;
-    final siteName = _countrySites[_selectedCountry]
+    final siteName =
+        _countrySites[_selectedCountry]
             ?.where((s) => s.url == _selectedSiteUrl)
             .firstOrNull
             ?.name ??
         _selectedSiteUrl ??
         'site';
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Set $siteName as homepage')),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('Set $siteName as homepage')));
   }
 
   @override
@@ -133,8 +134,9 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                   ),
                   IconButton(
                     tooltip: 'Forward',
-                    onPressed:
-                        _canGoForward ? () => _controller?.goForward() : null,
+                    onPressed: _canGoForward
+                        ? () => _controller?.goForward()
+                        : null,
                     icon: const Icon(Icons.arrow_forward),
                   ),
                   IconButton(
@@ -184,7 +186,9 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                           if (id == null) return;
                           ref.read(activeProfileIdProvider.notifier).state = id;
                           await _cookieStore.restoreFor(
-                              profileId: id, uri: _current);
+                            profileId: id,
+                            uri: _current,
+                          );
                           await _controller?.reload();
                           _toast('Switched profile');
                         },
@@ -193,16 +197,13 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                   ),
                   IconButton(
                     tooltip: 'Create profile',
-                    onPressed: _createProfile,
-                    icon: const Icon(Icons.person_add_alt_1),
-                  ),
-                  if (Theme.of(context).platform == TargetPlatform.iOS ||
-                      Theme.of(context).platform == TargetPlatform.android)
-                    IconButton(
-                      tooltip: 'Live scan MRZ',
-                      onPressed: _liveScan,
-                      icon: const Icon(Icons.camera_alt),
+                    onPressed: _onAddProfilePressed,
+                    icon: Icon(
+                      (Theme.of(context).platform == TargetPlatform.windows)
+                          ? Icons.person_add_alt_1
+                          : Icons.camera_alt,
                     ),
+                  ),
                 ],
               ),
               trailing: Row(
@@ -270,7 +271,8 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                           handlerName: 'visaifTdacTriggerAutofill',
                           callback: (args) async {
                             debugPrint(
-                                'Visaif: Received visaifTdacTriggerAutofill from JS');
+                              'Visaif: Received visaifTdacTriggerAutofill from JS',
+                            );
                             final profiles = ref.read(profilesProvider);
                             final activeId = ref.read(activeProfileIdProvider);
                             final active = profiles
@@ -280,7 +282,8 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                               await _autoFill(active);
                             } else {
                               debugPrint(
-                                  'Visaif: visaifTdacTriggerAutofill failed: active profile is null');
+                                'Visaif: visaifTdacTriggerAutofill failed: active profile is null',
+                              );
                             }
                           },
                         );
@@ -288,7 +291,9 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                         final id = ref.read(activeProfileIdProvider);
                         if (id != null && _current.host.isNotEmpty) {
                           await _cookieStore.restoreFor(
-                              profileId: id, uri: _current);
+                            profileId: id,
+                            uri: _current,
+                          );
                         }
                       },
                       onLoadStop: (c, uri) async {
@@ -348,11 +353,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
   }
 
   String _countryLabel(String country) {
-    const flags = {
-      'Thailand': '🇹🇭',
-      'Singapore': '🇸🇬',
-      'Malaysia': '🇲🇾',
-    };
+    const flags = {'Thailand': '🇹🇭', 'Singapore': '🇸🇬', 'Malaysia': '🇲🇾'};
     final f = flags[country] ?? '🌍';
     return '$f $country';
   }
@@ -406,8 +407,9 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
               items: [
                 for (final s in sites)
                   DropdownMenuItem(
-                      value: s.url,
-                      child: Text(s.name, overflow: TextOverflow.ellipsis)),
+                    value: s.url,
+                    child: Text(s.name, overflow: TextOverflow.ellipsis),
+                  ),
               ],
               onChanged: (v) async {
                 setState(() => _selectedSiteUrl = v);
@@ -423,7 +425,8 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                       _selectedSiteUrl == _savedSiteUrl)
                   ? Icons.star
                   : Icons.star_border,
-              color: (_selectedCountry == _savedCountry &&
+              color:
+                  (_selectedCountry == _savedCountry &&
                       _selectedSiteUrl == _savedSiteUrl)
                   ? Colors.amber
                   : null,
@@ -452,7 +455,8 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
     }
 
     await _controller?.loadUrl(
-        urlRequest: URLRequest(url: WebUri(uri.toString())));
+      urlRequest: URLRequest(url: WebUri(uri.toString())),
+    );
     setState(() => _current = uri);
   }
 
@@ -638,14 +642,17 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
     final profileId = ref.read(activeProfileIdProvider);
     if (profileId == null || !_looksLikeLoginPage(uri)) return;
 
-    final cred =
-        await _credentialStore.read(profileId: profileId, host: uri.host);
+    final cred = await _credentialStore.read(
+      profileId: profileId,
+      host: uri.host,
+    );
     if (cred == null) return;
 
     final payloadUser = jsonEncode(cred.username);
     final payloadPass = jsonEncode(cred.password);
 
-    final js = '''
+    final js =
+        '''
       (() => {
         const username = $payloadUser;
         const password = $payloadPass;
@@ -759,14 +766,43 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
     _toast('Saved TDAC phone to current profile');
   }
 
-  Future<void> _liveScan() async {
-    final result = await Navigator.push<PassportProfile>(
-      context,
-      MaterialPageRoute(builder: (c) => const MrzScanScreen()),
-    );
-    if (result == null) return;
+  Future<void> _onAddProfilePressed() async {
+    final platform = Theme.of(context).platform;
+    final isMobileOrMac =
+        platform == TargetPlatform.iOS ||
+        platform == TargetPlatform.macOS ||
+        platform == TargetPlatform.android;
 
-    _onProfileCreated(result);
+    if (isMobileOrMac) {
+      final result = await Navigator.push<PassportProfile>(
+        context,
+        MaterialPageRoute(builder: (c) => const MrzScanScreen()),
+      );
+      if (result == null) return;
+      _onProfileCreated(result);
+    } else {
+      // Windows - use file picker
+      const typeGroup = XTypeGroup(
+        label: 'images',
+        extensions: ['jpg', 'jpeg', 'png', 'heic'],
+      );
+      final file = await openFile(acceptedTypeGroups: [typeGroup]);
+      if (file == null) return;
+
+      _toast('Reading passport image...');
+
+      try {
+        final parsed = await _ocr.parseImage(file.path);
+        if (!mounted) return;
+        _onProfileCreated(parsed);
+      } catch (e) {
+        _toast('Profile creation failed');
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not parse passport image: $e')),
+        );
+      }
+    }
   }
 
   void _onProfileCreated(PassportProfile profile) {
@@ -779,35 +815,12 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
     _toast('Created profile: ${profile.passportNo}');
   }
 
-  Future<void> _createProfile() async {
-    const typeGroup = XTypeGroup(
-      label: 'images',
-      extensions: ['jpg', 'jpeg', 'png', 'heic'],
-    );
-    final file = await openFile(acceptedTypeGroups: [typeGroup]);
-    if (file == null) return;
-
-    _toast('Reading passport image...');
-
-    try {
-      final parsed = await _ocr.parseImage(file.path);
-      if (!mounted) return;
-      _onProfileCreated(parsed);
-    } catch (e) {
-      _toast('Profile creation failed');
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not parse passport image: $e')),
-      );
-    }
-  }
-
   void _toast(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 }
 
