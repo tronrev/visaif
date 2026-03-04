@@ -94,31 +94,89 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
             _showError('No MRZ detected. Try aligning the passport better.');
             return;
           }
-          final lines = rawText
-              .replaceAll(' ', '')
+
+          // 1. Split, clean noise chars (same regex as Flutter path), filter empty
+          final mrzNoiseRegex = RegExp(r'[^A-Z0-9<]');
+          final rawLines = rawText
               .split('\n')
-              .map((l) => l.trim())
+              .map((l) => l
+                  .trim()
+                  .replaceAll(' ', '')
+                  .toUpperCase()
+                  .replaceAll(mrzNoiseRegex, ''))
               .where((l) => l.isNotEmpty)
               .toList();
 
-          debugPrint('[MRZ-NATIVE] lines after split (${lines.length}):');
-          for (int i = 0; i < lines.length; i++) {
+          debugPrint('[MRZ-NATIVE] cleaned lines (${rawLines.length}):');
+          for (int i = 0; i < rawLines.length; i++) {
             debugPrint(
-                '[MRZ-NATIVE]   [$i] "${lines[i]}" (len=${lines[i].length})');
+                '[MRZ-NATIVE]   [$i] "${rawLines[i]}" (len=${rawLines[i].length})');
           }
 
-          final result = MRZParser.tryParse(lines);
-          debugPrint('[MRZ-NATIVE] tryParse(all lines): $result');
-          final result2 = lines.length > 2
-              ? MRZParser.tryParse(lines.sublist(lines.length - 2))
-              : null;
-          debugPrint('[MRZ-NATIVE] tryParse(last 2): $result2');
-          final result3 = lines.length > 3
-              ? MRZParser.tryParse(lines.sublist(lines.length - 3))
-              : null;
-          debugPrint('[MRZ-NATIVE] tryParse(last 3): $result3');
+          // 2. Try merging adjacent short lines to reconstruct a full MRZ line
+          // (Vision detection can split a single MRZ line into multiple observations)
+          final mergedCandidates = <String>[];
 
-          final finalResult = result ?? result2 ?? result3;
+          // Keep lines that already look like a valid MRZ length (30, 36, or 44 chars)
+          for (final line in rawLines) {
+            if (line.length >= 25) mergedCandidates.add(line);
+          }
+
+          // Try concatenating consecutive pairs/triples of short lines
+          for (int i = 0; i < rawLines.length - 1; i++) {
+            final twoMerge = rawLines[i] + rawLines[i + 1];
+            if (twoMerge.length >= 25) mergedCandidates.add(twoMerge);
+            if (i < rawLines.length - 2) {
+              final threeMerge =
+                  rawLines[i] + rawLines[i + 1] + rawLines[i + 2];
+              if (threeMerge.length >= 25) mergedCandidates.add(threeMerge);
+            }
+          }
+
+          // Deduplicate while preserving order
+          final seen = <String>{};
+          final candidates = mergedCandidates.where(seen.add).toList();
+
+          debugPrint('[MRZ-NATIVE] parse candidates (${candidates.length}):');
+          for (int i = 0; i < candidates.length; i++) {
+            debugPrint(
+                '[MRZ-NATIVE]   [$i] "${candidates[i]}" (len=${candidates[i].length})');
+          }
+
+          // 3. Try parsing all subsets of 2 and 3 lines from the candidates
+          MRZResult? finalResult;
+          outer:
+          for (int a = 0; a < candidates.length; a++) {
+            for (int b = 0; b < candidates.length; b++) {
+              if (a == b) continue;
+              final attempt = [candidates[a], candidates[b]];
+              final r = MRZParser.tryParse(attempt);
+              if (r != null) {
+                debugPrint('[MRZ-NATIVE] ✅ Parsed with lines [$a, $b]');
+                finalResult = r;
+                break outer;
+              }
+            }
+          }
+
+          if (finalResult == null) {
+            for (int a = 0; a < candidates.length; a++) {
+              for (int b = 0; b < candidates.length; b++) {
+                for (int c = 0; c < candidates.length; c++) {
+                  if (a == b || b == c || a == c) continue;
+                  final attempt = [candidates[a], candidates[b], candidates[c]];
+                  final r = MRZParser.tryParse(attempt);
+                  if (r != null) {
+                    debugPrint('[MRZ-NATIVE] ✅ Parsed with lines [$a, $b, $c]');
+                    finalResult = r;
+                    break;
+                  }
+                }
+                if (finalResult != null) break;
+              }
+              if (finalResult != null) break;
+            }
+          }
 
           if (finalResult == null) {
             debugPrint('[MRZ-NATIVE] All parse attempts failed.');

@@ -153,11 +153,25 @@ public class MRZScannerView: UIView {
                       mrzRegion.minX, mrzRegion.minY, mrzRegion.width, mrzRegion.height,
                       mrzRegion.height / imageHeight * 100)
 
-                // Avoid processing the full page (MRZ is in bottom ~40%)
-                guard mrzRegion.height <= imageHeight * 0.4,
-                      let cropped = oriented.cropping(to: mrzRegion) else {
+                // Expand the crop rect vertically to avoid cutting MRZ lines short.
+                // Vision detection is tight; MRZ lines are easily clipped without padding.
+                let vPad = mrzRegion.height * 0.5 // 50% padding above and below
+                let paddedRegion = CGRect(
+                    x: 0, // use full width
+                    y: max(0, mrzRegion.minY - vPad),
+                    width: imageWidth,
+                    height: min(imageHeight, mrzRegion.height + vPad * 2)
+                ).intersection(CGRect(x: 0, y: 0, width: imageWidth, height: imageHeight))
+
+                NSLog("[MRZ-NATIVE] 📐 Padded region: x=%.0f y=%.0f w=%.0f h=%.0f (%.0f%% of height)",
+                      paddedRegion.minX, paddedRegion.minY, paddedRegion.width, paddedRegion.height,
+                      paddedRegion.height / imageHeight * 100)
+
+                // Avoid processing the full page (MRZ is in bottom ~60%)
+                guard paddedRegion.height <= imageHeight * 0.6,
+                      let cropped = oriented.cropping(to: paddedRegion) else {
                     NSLog("[MRZ-NATIVE] ⚠️ Region too large (%.0f%%) - fallback to full image",
-                          mrzRegion.height / imageHeight * 100)
+                          paddedRegion.height / imageHeight * 100)
                     MRZScannerView.runMLKit(on: oriented, label: "full-image-fallback", completion: completion)
                     return
                 }
