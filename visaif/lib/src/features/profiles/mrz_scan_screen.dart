@@ -135,24 +135,71 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
 
           // Deduplicate while preserving order
           final seen = <String>{};
-          final candidates = mergedCandidates.where(seen.add).toList();
+          final rawCandidates = mergedCandidates.where(seen.add).toList();
 
-          debugPrint('[MRZ-NATIVE] parse candidates (${candidates.length}):');
-          for (int i = 0; i < candidates.length; i++) {
-            debugPrint(
-                '[MRZ-NATIVE]   [$i] "${candidates[i]}" (len=${candidates[i].length})');
+          // 3. Apply OCR substitutions to generate corrected variants.
+          //    Rules derived from MRZ field constraints:
+          //    - Name-line (starts with doc-type letter, e.g. P): positions 5+
+          //      are the name field → only A-Z and < are valid, so any digit
+          //      is an OCR error for a letter.
+          //    - Data-line numeric-only positions (DoB, expiry): letters there
+          //      are OCR errors for digits.
+          String fixNameLine(String line) {
+            if (line.length < 5) return line;
+            // First char is doc type (must be letter), handle pos 1 (<→O confusion)
+            final fixedPos1 = line[1] == 'O' ? '<' : line[1];
+            final prefix = line[0] + fixedPos1 + line.substring(2, 5);
+            // Everything after position 4 is name: 0-9 → letters
+            final name = line.substring(5).split('').map((c) {
+              switch (c) {
+                case '0':
+                  return 'O';
+                case '1':
+                  return 'I';
+                case '5':
+                  return 'S';
+                case '8':
+                  return 'B';
+                default:
+                  return c;
+              }
+            }).join('');
+            return prefix + name;
           }
 
-          // 3. Try parsing all subsets of 2 and 3 lines from the candidates
+          // Expand candidates with their corrected variants
+          final allCandidates = <String>[...rawCandidates];
+          for (final c in rawCandidates) {
+            if (c.length >= 30) {
+              // Is this a name line? (starts with doc type letters: P V A C I)
+              final docType = c[0];
+              if ('PVACI'.contains(docType)) {
+                final fixed = fixNameLine(c);
+                if (fixed != c) {
+                  debugPrint('[MRZ-NATIVE] 🔧 Name-line fix: "$c" → "$fixed"');
+                  allCandidates.add(fixed);
+                }
+              }
+            }
+          }
+
+          debugPrint(
+              '[MRZ-NATIVE] total candidates incl. substituted (${allCandidates.length}):');
+          for (int i = 0; i < allCandidates.length; i++) {
+            debugPrint(
+                '[MRZ-NATIVE]   [$i] "${allCandidates[i]}" (len=${allCandidates[i].length})');
+          }
+
+          // 4. Exhaustive 2-line parse across all candidates (incl. corrected)
           MRZResult? finalResult;
           outer:
-          for (int a = 0; a < candidates.length; a++) {
-            for (int b = 0; b < candidates.length; b++) {
+          for (int a = 0; a < allCandidates.length; a++) {
+            for (int b = 0; b < allCandidates.length; b++) {
               if (a == b) continue;
-              final attempt = [candidates[a], candidates[b]];
+              final attempt = [allCandidates[a], allCandidates[b]];
               final r = MRZParser.tryParse(attempt);
               if (r != null) {
-                debugPrint('[MRZ-NATIVE] ✅ Parsed with lines [$a, $b]');
+                debugPrint('[MRZ-NATIVE] ✅ Parsed with candidates [$a, $b]');
                 finalResult = r;
                 break outer;
               }
@@ -160,14 +207,19 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
           }
 
           if (finalResult == null) {
-            for (int a = 0; a < candidates.length; a++) {
-              for (int b = 0; b < candidates.length; b++) {
-                for (int c = 0; c < candidates.length; c++) {
+            for (int a = 0; a < allCandidates.length; a++) {
+              for (int b = 0; b < allCandidates.length; b++) {
+                for (int c = 0; c < allCandidates.length; c++) {
                   if (a == b || b == c || a == c) continue;
-                  final attempt = [candidates[a], candidates[b], candidates[c]];
+                  final attempt = [
+                    allCandidates[a],
+                    allCandidates[b],
+                    allCandidates[c]
+                  ];
                   final r = MRZParser.tryParse(attempt);
                   if (r != null) {
-                    debugPrint('[MRZ-NATIVE] ✅ Parsed with lines [$a, $b, $c]');
+                    debugPrint(
+                        '[MRZ-NATIVE] ✅ Parsed with candidates [$a, $b, $c]');
                     finalResult = r;
                     break;
                   }
