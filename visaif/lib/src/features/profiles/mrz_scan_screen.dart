@@ -171,13 +171,24 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
           final allCandidates = <String>[...rawCandidates];
           for (final c in rawCandidates) {
             if (c.length >= 30) {
-              // Is this a name line? (starts with doc type letters: P V A C I)
+              // Name line: starts with doc type (P, V, A, C, I)
               final docType = c[0];
               if ('PVACI'.contains(docType)) {
                 final fixed = fixNameLine(c);
                 if (fixed != c) {
                   debugPrint('[MRZ-NATIVE] 🔧 Name-line fix: "$c" → "$fixed"');
                   allCandidates.add(fixed);
+                }
+              } else {
+                // Data line: fix strictly-numeric positions, then try O↔0 swaps
+                // in the optional data zone (TD3 positions 28-41).
+                // mrz_parser's check digit validation picks the right combo.
+                final variants = _dataLineVariants(c);
+                for (final v in variants) {
+                  if (v != c && !allCandidates.contains(v)) {
+                    debugPrint('[MRZ-NATIVE] 🔧 Data-line variant: "$v"');
+                    allCandidates.add(v);
+                  }
                 }
               }
             }
@@ -342,6 +353,76 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
 
     if (!mounted) return;
     Navigator.pop(context, profile);
+  }
+
+  /// Generates variants of a TD3 data line by:
+  /// 1. Fixing strictly-numeric positions (check digits, DOB, expiry) where
+  ///    letters are definite OCR errors.
+  /// 2. Trying every single O↔0 swap in the optional data zone (positions 28-41)
+  ///    where OCR commonly confuses the two. mrz_parser's check-digit validation
+  ///    will accept only the correct variant.
+  List<String> _dataLineVariants(String line) {
+    if (line.length < 44) return [line];
+
+    // Step 1: fix strictly-numeric positions
+    const numericPos = [
+      9,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      42,
+      43
+    ];
+    final chars = line.split('');
+    for (final pos in numericPos) {
+      if (pos < chars.length) {
+        switch (chars[pos]) {
+          case 'O':
+            chars[pos] = '0';
+            break;
+          case 'I':
+            chars[pos] = '1';
+            break;
+          case 'S':
+            chars[pos] = '5';
+            break;
+          case 'B':
+            chars[pos] = '8';
+            break;
+        }
+      }
+    }
+    final base = chars.join('');
+
+    // Step 2: generate variants by swapping each O↔0 in optional data (28-41)
+    final variants = <String>{base};
+    for (int i = 28; i <= 41 && i < base.length; i++) {
+      if (base[i] == 'O' || base[i] == '0') {
+        final v = base.split('');
+        v[i] = base[i] == 'O' ? '0' : 'O';
+        variants.add(v.join(''));
+      }
+    }
+
+    // Also try all-O→0 swap in optional zone
+    final allZero = base.split('');
+    for (int i = 28; i <= 41 && i < allZero.length; i++) {
+      if (allZero[i] == 'O') allZero[i] = '0';
+    }
+    variants.add(allZero.join(''));
+
+    return variants.toList();
   }
 
   String _formatDate(DateTime date) {
