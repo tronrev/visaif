@@ -106,4 +106,12 @@ class MRZController {
       );
 
   void stopPreview() => _channel.invokeMethod<void>('stop');
+
+  /// Runs the native iOS Vision+MLKit pipeline on a still image file.
+  /// Returns the raw recognised MRZ text, or null on failure.
+  /// Only available on iOS; returns null on other platforms.
+  Future<String?> parseImagePath(String filePath) async {
+    if (defaultTargetPlatform != TargetPlatform.iOS) return null;
+    return _channel.invokeMethod<String>('parseImagePath', {'path': filePath});
+  }
 }
