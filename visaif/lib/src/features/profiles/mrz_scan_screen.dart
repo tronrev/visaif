@@ -86,7 +86,11 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
         // recogniser used by the live camera scanner.
         if (Platform.isIOS && _controller != null) {
           final rawText = await _controller!.parseImagePath(picked.path);
+          debugPrint('[MRZ-NATIVE] rawText from native pipeline:\n$rawText');
+
           if (rawText == null || rawText.isEmpty) {
+            debugPrint(
+                '[MRZ-NATIVE] rawText is null or empty - no text detected');
             _showError('No MRZ detected. Try aligning the passport better.');
             return;
           }
@@ -97,20 +101,32 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
               .where((l) => l.isNotEmpty)
               .toList();
 
-          final result = MRZParser.tryParse(lines) ??
-              (lines.length > 2
-                  ? MRZParser.tryParse(lines.sublist(lines.length - 2))
-                  : null) ??
-              (lines.length > 3
-                  ? MRZParser.tryParse(lines.sublist(lines.length - 3))
-                  : null);
+          debugPrint('[MRZ-NATIVE] lines after split (${lines.length}):');
+          for (int i = 0; i < lines.length; i++) {
+            debugPrint(
+                '[MRZ-NATIVE]   [$i] "${lines[i]}" (len=${lines[i].length})');
+          }
 
-          if (result == null) {
+          final result = MRZParser.tryParse(lines);
+          debugPrint('[MRZ-NATIVE] tryParse(all lines): $result');
+          final result2 = lines.length > 2
+              ? MRZParser.tryParse(lines.sublist(lines.length - 2))
+              : null;
+          debugPrint('[MRZ-NATIVE] tryParse(last 2): $result2');
+          final result3 = lines.length > 3
+              ? MRZParser.tryParse(lines.sublist(lines.length - 3))
+              : null;
+          debugPrint('[MRZ-NATIVE] tryParse(last 3): $result3');
+
+          final finalResult = result ?? result2 ?? result3;
+
+          if (finalResult == null) {
+            debugPrint('[MRZ-NATIVE] All parse attempts failed.');
             _showError(
                 'Could not parse MRZ. Please try again with better lighting.');
             return;
           }
-          _onParsed(result);
+          _onParsed(finalResult);
           return;
         }
 

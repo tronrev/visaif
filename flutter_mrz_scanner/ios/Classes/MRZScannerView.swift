@@ -98,12 +98,17 @@ public class MRZScannerView: UIView {
     public static func parseImagePath(_ filePath: String, completion: @escaping (String?) -> Void) {
         guard let image = UIImage(contentsOfFile: filePath),
               let cgImage = image.cgImage else {
+            NSLog("[MRZ-NATIVE] ❌ Could not load image from path: %@", filePath)
             DispatchQueue.main.async { completion(nil) }
             return
         }
 
+        NSLog("[MRZ-NATIVE] 📸 Loaded image: %dx%d orientation=%d",
+              cgImage.width, cgImage.height, image.imageOrientation.rawValue)
+
         // Normalize EXIF orientation so Vision sees an upright image
         let oriented = MRZScannerView.normalizedCGImage(cgImage, orientation: image.imageOrientation)
+        NSLog("[MRZ-NATIVE] 🔄 Normalized image: %dx%d", oriented.width, oriented.height)
 
         DispatchQueue.global(qos: .userInitiated).async {
             let imageWidth = CGFloat(oriented.width)
@@ -111,49 +116,72 @@ public class MRZScannerView: UIView {
             let handler = VNImageRequestHandler(cgImage: oriented, options: [:])
 
             let detectText = VNDetectTextRectanglesRequest { request, error in
-                guard error == nil,
-                      let results = request.results as? [VNTextObservation],
-                      !results.isEmpty else {
-                    // Fallback: run MLKit on the full image
-                    MRZScannerView.runMLKit(on: oriented, completion: completion)
+                if let error = error {
+                    NSLog("[MRZ-NATIVE] ❌ VNDetectTextRectangles error: %@", error.localizedDescription)
+                    MRZScannerView.runMLKit(on: oriented, label: "full-image-fallback", completion: completion)
                     return
                 }
+                guard let results = request.results as? [VNTextObservation], !results.isEmpty else {
+                    NSLog("[MRZ-NATIVE] ⚠️ No text rectangles found - fallback to full image")
+                    MRZScannerView.runMLKit(on: oriented, label: "full-image-fallback", completion: completion)
+                    return
+                }
+
+                NSLog("[MRZ-NATIVE] 📋 Vision found %d text observation(s)", results.count)
 
                 let transform = CGAffineTransform.identity
                     .scaledBy(x: imageWidth, y: -imageHeight)
                     .translatedBy(x: 0, y: -1)
 
+                let allRects = results.map { $0.boundingBox.applying(transform) }
+                for (i, r) in allRects.enumerated() {
+                    NSLog("[MRZ-NATIVE]   rect[%d] w=%.0f h=%.0f (%.0f%% of width)", i, r.width, r.height, r.width / imageWidth * 100)
+                }
+
                 // MRZ lines span >= 50% of image width
-                let mrzRects = results
-                    .map { $0.boundingBox.applying(transform) }
-                    .filter { $0.width > imageWidth * 0.5 }
+                let mrzRects = allRects.filter { $0.width > imageWidth * 0.5 }
+                NSLog("[MRZ-NATIVE] 🔍 MRZ candidate rects (>50%% width): %d", mrzRects.count)
 
                 guard !mrzRects.isEmpty else {
-                    MRZScannerView.runMLKit(on: oriented, completion: completion)
+                    NSLog("[MRZ-NATIVE] ⚠️ No wide rects - fallback to full image")
+                    MRZScannerView.runMLKit(on: oriented, label: "full-image-fallback", completion: completion)
                     return
                 }
 
                 let mrzRegion = mrzRects.reduce(into: CGRect.null) { $0 = $0.union($1) }
+                NSLog("[MRZ-NATIVE] 📐 MRZ region: x=%.0f y=%.0f w=%.0f h=%.0f (%.0f%% of height)",
+                      mrzRegion.minX, mrzRegion.minY, mrzRegion.width, mrzRegion.height,
+                      mrzRegion.height / imageHeight * 100)
 
                 // Avoid processing the full page (MRZ is in bottom ~40%)
                 guard mrzRegion.height <= imageHeight * 0.4,
                       let cropped = oriented.cropping(to: mrzRegion) else {
-                    MRZScannerView.runMLKit(on: oriented, completion: completion)
+                    NSLog("[MRZ-NATIVE] ⚠️ Region too large (%.0f%%) - fallback to full image",
+                          mrzRegion.height / imageHeight * 100)
+                    MRZScannerView.runMLKit(on: oriented, label: "full-image-fallback", completion: completion)
                     return
                 }
 
-                MRZScannerView.runMLKit(on: cropped, completion: completion)
+                NSLog("[MRZ-NATIVE] ✂️ Cropped MRZ region: %dx%d", cropped.width, cropped.height)
+                MRZScannerView.runMLKit(on: cropped, label: "cropped-mrz", completion: completion)
             }
 
             try? handler.perform([detectText])
         }
     }
 
-    private static func runMLKit(on cgImage: CGImage, completion: @escaping (String?) -> Void) {
+    private static func runMLKit(on cgImage: CGImage, label: String = "default", completion: @escaping (String?) -> Void) {
         let recognizer = TextRecognizer.textRecognizer(options: TextRecognizerOptions())
         let visionImage = VisionImage(image: UIImage(cgImage: cgImage))
         visionImage.orientation = .up
         recognizer.process(visionImage) { result, error in
+            if let error = error {
+                NSLog("[MRZ-NATIVE] ❌ MLKit error (%@): %@", label, error.localizedDescription)
+            } else if let text = result?.text {
+                NSLog("[MRZ-NATIVE] ✅ MLKit result (%@):\n%@", label, text)
+            } else {
+                NSLog("[MRZ-NATIVE] ⚠️ MLKit returned nil result (%@)", label)
+            }
             DispatchQueue.main.async {
                 completion(error == nil ? result?.text : nil)
             }
