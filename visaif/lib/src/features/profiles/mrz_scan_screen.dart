@@ -21,6 +21,7 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
   MRZController? _controller;
   bool _isParsed = false;
   bool _isProcessing = false;
+  bool _isPicking = false; // guards against concurrent pickImage() calls
 
   @override
   Widget build(BuildContext context) {
@@ -31,7 +32,7 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
           IconButton(
             icon: const Icon(Icons.photo_library),
             tooltip: 'Select from album',
-            onPressed: _isProcessing ? null : _pickFromAlbum,
+            onPressed: (_isProcessing || _isPicking) ? null : _pickFromAlbum,
           ),
         ],
       ),
@@ -72,112 +73,117 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
   }
 
   Future<void> _pickFromAlbum() async {
-    final picker = ImagePicker();
-    final picked = await picker.pickImage(source: ImageSource.gallery);
-    if (picked == null || !mounted) return;
-
-    setState(() => _isProcessing = true);
-
+    if (_isPicking) return; // guard - iOS allows only one picker at a time
+    setState(() => _isPicking = true);
     try {
-      // On iOS, delegate to the native Vision + ML Kit pipeline so we use
-      // exactly the same recogniser as the live camera scanner.
-      if (Platform.isIOS && _controller != null) {
-        final rawText = await _controller!.parseImagePath(picked.path);
-        if (rawText == null || rawText.isEmpty) {
-          _showError('No MRZ detected. Try aligning the passport better.');
-          return;
-        }
-        final lines = rawText
-            .replaceAll(' ', '')
-            .split('\n')
-            .map((l) => l.trim())
-            .where((l) => l.isNotEmpty)
-            .toList();
+      final picker = ImagePicker();
+      final picked = await picker.pickImage(source: ImageSource.gallery);
+      if (picked == null || !mounted) return;
 
-        final result = MRZParser.tryParse(lines) ??
-            (lines.length > 2
-                ? MRZParser.tryParse(lines.sublist(lines.length - 2))
-                : null) ??
-            (lines.length > 3
-                ? MRZParser.tryParse(lines.sublist(lines.length - 3))
-                : null);
-
-        if (result == null) {
-          _showError(
-              'Could not parse MRZ. Please try again with better lighting.');
-          return;
-        }
-        _onParsed(result);
-        return;
-      }
-
-      // --- Non-iOS fallback: crop screen + Flutter TextRecognizer ---
-      if (!mounted) return;
-      final croppedBytes = await Navigator.push<Uint8List>(
-        context,
-        MaterialPageRoute(
-          builder: (_) => PassportCropScreen(imagePath: picked.path),
-        ),
-      );
-      if (croppedBytes == null || !mounted) return;
-
-      TextRecognizer? textRecognizer;
+      setState(() => _isProcessing = true);
       try {
-        final tempDir = await path_provider.getTemporaryDirectory();
-        final tempFile = File(
-            '${tempDir.path}/passport_crop_${DateTime.now().millisecondsSinceEpoch}.png');
-        await tempFile.writeAsBytes(croppedBytes);
-
-        final inputImage = InputImage.fromFilePath(tempFile.path);
-        textRecognizer = TextRecognizer();
-        final recognised = await textRecognizer.processImage(inputImage);
-
-        try {
-          await tempFile.delete();
-        } catch (_) {}
-
-        final mrzNoiseRegex = RegExp(r'[^A-Z0-9<]');
-        final mrzCandidates = <String>[];
-        final blocks = recognised.blocks.toList()
-          ..sort((a, b) => a.boundingBox.top.compareTo(b.boundingBox.top));
-
-        for (var block in blocks) {
-          for (var line in block.lines) {
-            var text = line.text.trim().replaceAll(' ', '').toUpperCase();
-            text = text.replaceAll(mrzNoiseRegex, '');
-            if (text.length >= 25) mrzCandidates.add(text);
+        // On iOS, delegate to the native Vision + ML Kit pipeline – the same
+        // recogniser used by the live camera scanner.
+        if (Platform.isIOS && _controller != null) {
+          final rawText = await _controller!.parseImagePath(picked.path);
+          if (rawText == null || rawText.isEmpty) {
+            _showError('No MRZ detected. Try aligning the passport better.');
+            return;
           }
-        }
+          final lines = rawText
+              .replaceAll(' ', '')
+              .split('\n')
+              .map((l) => l.trim())
+              .where((l) => l.isNotEmpty)
+              .toList();
 
-        if (mrzCandidates.isEmpty) {
-          _showError(
-              'No MRZ lines detected. Please ensure the lines are inside the frame and clear.');
+          final result = MRZParser.tryParse(lines) ??
+              (lines.length > 2
+                  ? MRZParser.tryParse(lines.sublist(lines.length - 2))
+                  : null) ??
+              (lines.length > 3
+                  ? MRZParser.tryParse(lines.sublist(lines.length - 3))
+                  : null);
+
+          if (result == null) {
+            _showError(
+                'Could not parse MRZ. Please try again with better lighting.');
+            return;
+          }
+          _onParsed(result);
           return;
         }
 
-        var result = MRZParser.tryParse(mrzCandidates);
-        if (result == null && mrzCandidates.length > 2) {
-          result = MRZParser.tryParse(
-              mrzCandidates.sublist(mrzCandidates.length - 2));
-        }
-        if (result == null && mrzCandidates.length > 3) {
-          result = MRZParser.tryParse(
-              mrzCandidates.sublist(mrzCandidates.length - 3));
-        }
+        // --- Non-iOS fallback: crop screen + Flutter TextRecognizer ---
+        if (!mounted) return;
+        final croppedBytes = await Navigator.push<Uint8List>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => PassportCropScreen(imagePath: picked.path),
+          ),
+        );
+        if (croppedBytes == null || !mounted) return;
 
-        if (result == null) {
-          _showError(
-              'Could not read MRZ. Please adjust alignment and rotation.');
-          return;
+        TextRecognizer? textRecognizer;
+        try {
+          final tempDir = await path_provider.getTemporaryDirectory();
+          final tempFile = File(
+              '${tempDir.path}/passport_crop_${DateTime.now().millisecondsSinceEpoch}.png');
+          await tempFile.writeAsBytes(croppedBytes);
+
+          final inputImage = InputImage.fromFilePath(tempFile.path);
+          textRecognizer = TextRecognizer();
+          final recognised = await textRecognizer.processImage(inputImage);
+
+          try {
+            await tempFile.delete();
+          } catch (_) {}
+
+          final mrzNoiseRegex = RegExp(r'[^A-Z0-9<]');
+          final mrzCandidates = <String>[];
+          final blocks = recognised.blocks.toList()
+            ..sort((a, b) => a.boundingBox.top.compareTo(b.boundingBox.top));
+
+          for (var block in blocks) {
+            for (var line in block.lines) {
+              var text = line.text.trim().replaceAll(' ', '').toUpperCase();
+              text = text.replaceAll(mrzNoiseRegex, '');
+              if (text.length >= 25) mrzCandidates.add(text);
+            }
+          }
+
+          if (mrzCandidates.isEmpty) {
+            _showError(
+                'No MRZ lines detected. Please ensure lines are inside the frame.');
+            return;
+          }
+
+          var result = MRZParser.tryParse(mrzCandidates);
+          if (result == null && mrzCandidates.length > 2) {
+            result = MRZParser.tryParse(
+                mrzCandidates.sublist(mrzCandidates.length - 2));
+          }
+          if (result == null && mrzCandidates.length > 3) {
+            result = MRZParser.tryParse(
+                mrzCandidates.sublist(mrzCandidates.length - 3));
+          }
+
+          if (result == null) {
+            _showError(
+                'Could not read MRZ. Please adjust alignment and rotation.');
+            return;
+          }
+          _onParsed(result);
+        } finally {
+          await textRecognizer?.close();
         }
-        _onParsed(result);
+      } catch (e) {
+        _showError('Processing failed: $e');
       } finally {
-        await textRecognizer?.close();
+        if (mounted) setState(() => _isProcessing = false);
       }
-    } catch (e) {
-      _showError('Processing failed: $e');
     } finally {
-      if (mounted) setState(() => _isProcessing = false);
+      if (mounted) setState(() => _isPicking = false);
     }
   }
 
