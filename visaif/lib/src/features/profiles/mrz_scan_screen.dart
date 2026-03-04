@@ -76,95 +76,108 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
     final picked = await picker.pickImage(source: ImageSource.gallery);
     if (picked == null || !mounted) return;
 
-    // Navigate to crop screen
-    final croppedBytes = await Navigator.push<Uint8List>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => PassportCropScreen(imagePath: picked.path),
-      ),
-    );
-
-    if (croppedBytes == null || !mounted) return;
-
     setState(() => _isProcessing = true);
 
-    TextRecognizer? textRecognizer;
     try {
-      // Save cropped image to temp file for ML Kit
-      final tempDir = await path_provider.getTemporaryDirectory();
-      final tempFile = File(
-          '${tempDir.path}/passport_crop_${DateTime.now().millisecondsSinceEpoch}.png');
-      await tempFile.writeAsBytes(croppedBytes);
+      // On iOS, delegate to the native Vision + ML Kit pipeline so we use
+      // exactly the same recogniser as the live camera scanner.
+      if (Platform.isIOS && _controller != null) {
+        final rawText = await _controller!.parseImagePath(picked.path);
+        if (rawText == null || rawText.isEmpty) {
+          _showError('No MRZ detected. Try aligning the passport better.');
+          return;
+        }
+        final lines = rawText
+            .replaceAll(' ', '')
+            .split('\n')
+            .map((l) => l.trim())
+            .where((l) => l.isNotEmpty)
+            .toList();
 
-      final inputImage = InputImage.fromFilePath(tempFile.path);
-      textRecognizer = TextRecognizer();
-      final recognised = await textRecognizer.processImage(inputImage);
+        final result = MRZParser.tryParse(lines) ??
+            (lines.length > 2
+                ? MRZParser.tryParse(lines.sublist(lines.length - 2))
+                : null) ??
+            (lines.length > 3
+                ? MRZParser.tryParse(lines.sublist(lines.length - 3))
+                : null);
 
-      // Cleanup temp file
+        if (result == null) {
+          _showError(
+              'Could not parse MRZ. Please try again with better lighting.');
+          return;
+        }
+        _onParsed(result);
+        return;
+      }
+
+      // --- Non-iOS fallback: crop screen + Flutter TextRecognizer ---
+      if (!mounted) return;
+      final croppedBytes = await Navigator.push<Uint8List>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => PassportCropScreen(imagePath: picked.path),
+        ),
+      );
+      if (croppedBytes == null || !mounted) return;
+
+      TextRecognizer? textRecognizer;
       try {
-        await tempFile.delete();
-      } catch (_) {}
+        final tempDir = await path_provider.getTemporaryDirectory();
+        final tempFile = File(
+            '${tempDir.path}/passport_crop_${DateTime.now().millisecondsSinceEpoch}.png');
+        await tempFile.writeAsBytes(croppedBytes);
 
-      // Robust MRZ Line Extraction
-      final blocks = recognised.blocks.toList();
-      // Sort blocks by their Y position (top to bottom)
-      blocks.sort((a, b) => a.boundingBox.top.compareTo(b.boundingBox.top));
+        final inputImage = InputImage.fromFilePath(tempFile.path);
+        textRecognizer = TextRecognizer();
+        final recognised = await textRecognizer.processImage(inputImage);
 
-      final mrzCandidates = <String>[];
-      // MRZ lines can contain letters, numbers, and the '<' character.
-      // We also include characters that might be misread as '<' or letters.
-      final mrzNoiseRegex = RegExp(r'[^A-Z0-9<]');
+        try {
+          await tempFile.delete();
+        } catch (_) {}
 
-      for (var block in blocks) {
-        for (var line in block.lines) {
-          // 1. Basic cleanup: trim, remove spaces, uppercase
-          var text = line.text.trim().replaceAll(' ', '').toUpperCase();
+        final mrzNoiseRegex = RegExp(r'[^A-Z0-9<]');
+        final mrzCandidates = <String>[];
+        final blocks = recognised.blocks.toList()
+          ..sort((a, b) => a.boundingBox.top.compareTo(b.boundingBox.top));
 
-          // 2. Remove common OCR artifacts like dots, commas, pipes, etc.
-          // These often appear at the end of lines or between sections.
-          text = text.replaceAll(mrzNoiseRegex, '');
-
-          // MRZ lines are usually 44 (Passport, TD3), 36 (Visa, TD2), or 30 (ID card, TD1) characters.
-          if (text.length >= 25) {
-            mrzCandidates.add(text);
+        for (var block in blocks) {
+          for (var line in block.lines) {
+            var text = line.text.trim().replaceAll(' ', '').toUpperCase();
+            text = text.replaceAll(mrzNoiseRegex, '');
+            if (text.length >= 25) mrzCandidates.add(text);
           }
         }
+
+        if (mrzCandidates.isEmpty) {
+          _showError(
+              'No MRZ lines detected. Please ensure the lines are inside the frame and clear.');
+          return;
+        }
+
+        var result = MRZParser.tryParse(mrzCandidates);
+        if (result == null && mrzCandidates.length > 2) {
+          result = MRZParser.tryParse(
+              mrzCandidates.sublist(mrzCandidates.length - 2));
+        }
+        if (result == null && mrzCandidates.length > 3) {
+          result = MRZParser.tryParse(
+              mrzCandidates.sublist(mrzCandidates.length - 3));
+        }
+
+        if (result == null) {
+          _showError(
+              'Could not read MRZ. Please adjust alignment and rotation.');
+          return;
+        }
+        _onParsed(result);
+      } finally {
+        await textRecognizer?.close();
       }
-
-      if (mrzCandidates.isEmpty) {
-        _showError(
-            'No MRZ lines detected. Please ensure the lines are inside the frame and clear.');
-        return;
-      }
-
-      // Try parsing with all extracted candidate lines
-      var result = MRZParser.tryParse(mrzCandidates);
-
-      // Fallback: try taking just the last two lines if multiple lines were picked up
-      if (result == null && mrzCandidates.length > 2) {
-        result =
-            MRZParser.tryParse(mrzCandidates.sublist(mrzCandidates.length - 2));
-      }
-
-      // Secondary Fallback: try taking the last three lines (some passports have 3-line MRZ)
-      if (result == null && mrzCandidates.length > 3) {
-        result =
-            MRZParser.tryParse(mrzCandidates.sublist(mrzCandidates.length - 3));
-      }
-
-      if (result == null) {
-        _showError('Could not read MRZ. Please adjust alignment and rotation.');
-        return;
-      }
-
-      _onParsed(result);
     } catch (e) {
       _showError('Processing failed: $e');
     } finally {
-      await textRecognizer?.close();
-      if (mounted) {
-        setState(() => _isProcessing = false);
-      }
+      if (mounted) setState(() => _isProcessing = false);
     }
   }
 

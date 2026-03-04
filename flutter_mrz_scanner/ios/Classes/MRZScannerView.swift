@@ -90,7 +90,85 @@ public class MRZScannerView: UIView {
             completion(result.text)
         }
     }
-    
+
+    // MARK: Static still-image MRZ parsing (used for album import)
+    /// Runs the same Vision + ML Kit pipeline used for camera frames on a still
+    /// image loaded from `filePath`. Calls `completion` on the main queue with
+    /// the raw recognised text, or nil on failure.
+    public static func parseImagePath(_ filePath: String, completion: @escaping (String?) -> Void) {
+        guard let image = UIImage(contentsOfFile: filePath),
+              let cgImage = image.cgImage else {
+            DispatchQueue.main.async { completion(nil) }
+            return
+        }
+
+        // Normalize EXIF orientation so Vision sees an upright image
+        let oriented = MRZScannerView.normalizedCGImage(cgImage, orientation: image.imageOrientation)
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            let imageWidth = CGFloat(oriented.width)
+            let imageHeight = CGFloat(oriented.height)
+            let handler = VNImageRequestHandler(cgImage: oriented, options: [:])
+
+            let detectText = VNDetectTextRectanglesRequest { request, error in
+                guard error == nil,
+                      let results = request.results as? [VNTextObservation],
+                      !results.isEmpty else {
+                    // Fallback: run MLKit on the full image
+                    MRZScannerView.runMLKit(on: oriented, completion: completion)
+                    return
+                }
+
+                let transform = CGAffineTransform.identity
+                    .scaledBy(x: imageWidth, y: -imageHeight)
+                    .translatedBy(x: 0, y: -1)
+
+                // MRZ lines span >= 50% of image width
+                let mrzRects = results
+                    .map { $0.boundingBox.applying(transform) }
+                    .filter { $0.width > imageWidth * 0.5 }
+
+                guard !mrzRects.isEmpty else {
+                    MRZScannerView.runMLKit(on: oriented, completion: completion)
+                    return
+                }
+
+                let mrzRegion = mrzRects.reduce(into: CGRect.null) { $0 = $0.union($1) }
+
+                // Avoid processing the full page (MRZ is in bottom ~40%)
+                guard mrzRegion.height <= imageHeight * 0.4,
+                      let cropped = oriented.cropping(to: mrzRegion) else {
+                    MRZScannerView.runMLKit(on: oriented, completion: completion)
+                    return
+                }
+
+                MRZScannerView.runMLKit(on: cropped, completion: completion)
+            }
+
+            try? handler.perform([detectText])
+        }
+    }
+
+    private static func runMLKit(on cgImage: CGImage, completion: @escaping (String?) -> Void) {
+        let recognizer = TextRecognizer.textRecognizer(options: TextRecognizerOptions())
+        let visionImage = VisionImage(image: UIImage(cgImage: cgImage))
+        visionImage.orientation = .up
+        recognizer.process(visionImage) { result, error in
+            DispatchQueue.main.async {
+                completion(error == nil ? result?.text : nil)
+            }
+        }
+    }
+
+    /// Redraws image so pixel data is upright regardless of EXIF orientation.
+    private static func normalizedCGImage(_ cgImage: CGImage, orientation: UIImage.Orientation) -> CGImage {
+        guard orientation != .up else { return cgImage }
+        let uiImg = UIImage(cgImage: cgImage, scale: 1.0, orientation: orientation)
+        let renderer = UIGraphicsImageRenderer(size: uiImg.size)
+        let normalised = renderer.image { _ in uiImg.draw(at: .zero) }
+        return normalised.cgImage ?? cgImage
+    }
+
     // MARK: Document Image from Photo cropping
     fileprivate func cutoutRect(for cgImage: CGImage) -> CGRect {
         let imageWidth = CGFloat(cgImage.width)

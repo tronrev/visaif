@@ -65,6 +65,15 @@ public class FlutterMRZScanner: NSObject, FlutterPlatformView, MRZScannerViewDel
                    let shouldCrop = myArgs["crop"] as? Bool {
                     self.mrzview.takePhoto(shouldCrop: shouldCrop)
                 }
+            } else if (call.method == "parseImagePath") {
+                guard let args = call.arguments as? [String: Any],
+                      let filePath = args["path"] as? String else {
+                    result(FlutterError(code: "INVALID_ARGS", message: "Missing path argument", details: nil))
+                    return
+                }
+                MRZScannerView.parseImagePath(filePath) { text in
+                    result(text)
+                }
             }
         })
     }
