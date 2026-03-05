@@ -92,14 +92,14 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
     if (_selectedSiteUrl != null) {
       await prefs.setString(_prefSite, _selectedSiteUrl!);
     }
-    if (!mounted) return;
+    if (!mounted) {
+      return;
+    }
     setState(() {
       _savedCountry = _selectedCountry;
       _savedSiteUrl = _selectedSiteUrl;
     });
-    _toast('Saved startup bookmark');
 
-    if (!mounted) return;
     final siteName = _countrySites[_selectedCountry]
             ?.where((s) => s.url == _selectedSiteUrl)
             .firstOrNull
