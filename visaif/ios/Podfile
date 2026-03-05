@@ -42,7 +42,7 @@ post_install do |installer|
     target.build_configurations.each do |config|
       # Fix "Missing MinimumOSVersion" / "Invalid MinimumOSVersion" in App.framework.
       # use_modular_headers! can leave the deployment target unset for some pods.
-      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.5'
+      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.6'
 
       # Ensure dSYMs are generated for all pods (including objective_c.framework).
       config.build_settings['DEBUG_INFORMATION_FORMAT'] = 'dwarf-with-dsym'
