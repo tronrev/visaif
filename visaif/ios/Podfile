@@ -40,8 +40,18 @@ post_install do |installer|
   installer.pods_project.targets.each do |target|
     flutter_additional_ios_build_settings(target)
     target.build_configurations.each do |config|
+      # Fix "Missing MinimumOSVersion" / "Invalid MinimumOSVersion" in App.framework.
+      # use_modular_headers! can leave the deployment target unset for some pods.
+      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.5'
+
+      # Ensure dSYMs are generated for all pods (including objective_c.framework).
       config.build_settings['DEBUG_INFORMATION_FORMAT'] = 'dwarf-with-dsym'
 
+      # Prevent the linker from stripping debug symbols out of pre-compiled
+      # xcframeworks (e.g. PromisesObjC / objective_c.framework) during archiving.
+      config.build_settings['DEPLOYMENT_POSTPROCESSING'] = 'NO'
+      config.build_settings['COPY_PHASE_STRIP'] = 'NO'
+      config.build_settings['STRIP_INSTALLED_PRODUCT'] = 'NO'
     end
   end
 end
