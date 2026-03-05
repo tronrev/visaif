@@ -100,8 +100,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
     _toast('Saved startup bookmark');
 
     if (!mounted) return;
-    final siteName =
-        _countrySites[_selectedCountry]
+    final siteName = _countrySites[_selectedCountry]
             ?.where((s) => s.url == _selectedSiteUrl)
             .firstOrNull
             ?.name ??
@@ -134,9 +133,8 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                   ),
                   IconButton(
                     tooltip: 'Forward',
-                    onPressed: _canGoForward
-                        ? () => _controller?.goForward()
-                        : null,
+                    onPressed:
+                        _canGoForward ? () => _controller?.goForward() : null,
                     icon: const Icon(Icons.arrow_forward),
                   ),
                   IconButton(
@@ -163,37 +161,41 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
               title: Row(
                 children: [
                   Expanded(
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButtonFormField<String>(
-                        initialValue: activeId,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                          labelText: 'Profile',
-                        ),
-                        items: [
-                          for (final p in profiles)
-                            DropdownMenuItem<String>(
-                              value: p.id,
-                              child: Text(
-                                p.displayName,
-                                overflow: TextOverflow.ellipsis,
+                    child: profiles.isNotEmpty
+                        ? DropdownButtonHideUnderline(
+                            child: DropdownButtonFormField<String>(
+                              initialValue: activeId,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                border: OutlineInputBorder(),
+                                isDense: true,
+                                labelText: 'Profile',
                               ),
+                              items: [
+                                for (final p in profiles)
+                                  DropdownMenuItem<String>(
+                                    value: p.id,
+                                    child: Text(
+                                      p.displayName,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                              ],
+                              onChanged: (id) async {
+                                if (id == null || id == activeId) return;
+                                ref
+                                    .read(activeProfileIdProvider.notifier)
+                                    .state = id;
+                                await _cookieStore.restoreFor(
+                                  profileId: id,
+                                  uri: _current,
+                                );
+                                await _controller?.reload();
+                                _toast('Switched profile');
+                              },
                             ),
-                        ],
-                        onChanged: (id) async {
-                          if (id == null) return;
-                          ref.read(activeProfileIdProvider.notifier).state = id;
-                          await _cookieStore.restoreFor(
-                            profileId: id,
-                            uri: _current,
-                          );
-                          await _controller?.reload();
-                          _toast('Switched profile');
-                        },
-                      ),
-                    ),
+                          )
+                        : const SizedBox.shrink(),
                   ),
                   IconButton(
                     tooltip: 'Create profile',
@@ -425,8 +427,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                       _selectedSiteUrl == _savedSiteUrl)
                   ? Icons.star
                   : Icons.star_border,
-              color:
-                  (_selectedCountry == _savedCountry &&
+              color: (_selectedCountry == _savedCountry &&
                       _selectedSiteUrl == _savedSiteUrl)
                   ? Colors.amber
                   : null,
@@ -651,8 +652,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
     final payloadUser = jsonEncode(cred.username);
     final payloadPass = jsonEncode(cred.password);
 
-    final js =
-        '''
+    final js = '''
       (() => {
         const username = $payloadUser;
         const password = $payloadPass;
@@ -768,8 +768,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
 
   Future<void> _onAddProfilePressed() async {
     final platform = Theme.of(context).platform;
-    final isMobileOrMac =
-        platform == TargetPlatform.iOS ||
+    final isMobileOrMac = platform == TargetPlatform.iOS ||
         platform == TargetPlatform.macOS ||
         platform == TargetPlatform.android;
 
@@ -779,7 +778,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
         MaterialPageRoute(builder: (c) => const MrzScanScreen()),
       );
       if (result == null) return;
-      _onProfileCreated(result);
+      await _onProfileCreated(result);
     } else {
       // Windows - use file picker
       const typeGroup = XTypeGroup(
@@ -794,7 +793,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
       try {
         final parsed = await _ocr.parseImage(file.path);
         if (!mounted) return;
-        _onProfileCreated(parsed);
+        await _onProfileCreated(parsed);
       } catch (e) {
         _toast('Profile creation failed');
         if (!mounted) return;
@@ -805,12 +804,17 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
     }
   }
 
-  void _onProfileCreated(PassportProfile profile) {
+  Future<void> _onProfileCreated(PassportProfile profile) async {
     ref.read(profilesProvider.notifier).add(profile);
     final updated = ref.read(profilesProvider);
     final match = updated.lastOrNull;
     if (match != null) {
       ref.read(activeProfileIdProvider.notifier).state = match.id;
+      await _cookieStore.restoreFor(
+        profileId: match.id,
+        uri: _current,
+      );
+      await _controller?.reload();
     }
     _toast('Created profile: ${profile.passportNo}');
   }
