@@ -40,5 +40,5 @@ jobs:
         with:
           name: visaif-builds
           path: |
-            visaif/build/app/outputs/flutter-release/apk/app-release.apk
+            visaif/build/app/outputs/flutter-apk/app-release.apk
             visaif/build/web/
