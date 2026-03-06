@@ -9,7 +9,7 @@ on:
       - main
 
 jobs:
-  build-mobile-web:
+  build-android:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -30,18 +30,11 @@ jobs:
           cd visaif
           flutter build apk --release
 
-      - name: Build Web
-        run: |
-          cd visaif
-          flutter build web
-
       - name: Upload Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: visaif-mobile-web
-          path: |
-            visaif/build/app/outputs/flutter-apk/app-release.apk
-            visaif/build/web/
+          name: visaif-android
+          path: visaif/build/app/outputs/flutter-apk/app-release.apk
 
   build-windows:
     runs-on: windows-latest
