@@ -24,7 +24,7 @@ class BrowserScreen extends ConsumerStatefulWidget {
 
 class _BrowserScreenState extends ConsumerState<BrowserScreen> {
   final _urlCtrl = TextEditingController(
-    text: 'https://tm30.immigration.go.th/tm30/',
+    text: 'https://tdac.immigration.go.th/',
   );
   final Map<String, List<BookmarkSite>> _countrySites = CountryBookmarks.data;
   static const _prefCountry = 'launcher.default.country';
@@ -38,7 +38,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
   final _cookieStore = ProfileCookieStore();
   final _credentialStore = ProfileCredentialStore();
   final _ocr = PassportOcrService();
-  Uri _current = Uri.parse('https://tm30.immigration.go.th/tm30/');
+  Uri _current = Uri.parse('https://tdac.immigration.go.th/');
   bool _autofillDebug = false;
   bool _canGoBack = false;
   bool _canGoForward = false;
@@ -303,6 +303,16 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                       },
                       onUpdateVisitedHistory: (c, uri, isAndroidReload) async {
                         await _updateToolbarForUri(c, uri);
+                      },
+                      onReceivedError: (c, req, err) {
+                        if (_autofillDebug) {
+                          _toast('Load error: ${err.description}');
+                        }
+                      },
+                      onReceivedHttpError: (c, req, resp) {
+                        if (_autofillDebug) {
+                          _toast('HTTP error: ${resp.statusCode}');
+                        }
                       },
                     ),
             ),
@@ -805,7 +815,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
   }
 
   Future<void> _onProfileCreated(PassportProfile profile) async {
-    ref.read(profilesProvider.notifier).add(profile);
+    await ref.read(profilesProvider.notifier).add(profile);
     final updated = ref.read(profilesProvider);
     final match = updated.lastOrNull;
     if (match != null) {
@@ -814,7 +824,10 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
         profileId: match.id,
         uri: _current,
       );
-      await _controller?.reload();
+      // Wait for the state to propagate before reloading
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        await _controller?.reload();
+      });
     }
     _toast('Created profile: ${profile.passportNo}');
   }

@@ -7,18 +7,22 @@ class BookmarkSite {
 class CountryBookmarks {
   static const Map<String, List<BookmarkSite>> data = {
     'Thailand': [
-      BookmarkSite('TM30 (Residence Notification)', 'https://tm30.immigration.go.th/tm30/'),
-      BookmarkSite('TDAC (Arrival Card)', 'https://tdac.immigration.go.th/arrival-card'),
+      BookmarkSite('TM30 (Residence Notification)',
+          'https://tm30.immigration.go.th/tm30/'),
+      BookmarkSite('TDAC (Arrival Card)', 'https://tdac.immigration.go.th/'),
       BookmarkSite('DTV e-Visa', 'https://www.thaievisa.go.th/'),
-      BookmarkSite('Thailand Privilege (Elite Visa)', 'https://www.thailandprivilege.co.th/'),
+      BookmarkSite('Thailand Privilege (Elite Visa)',
+          'https://www.thailandprivilege.co.th/'),
       BookmarkSite('Thailand Immigration', 'https://www.immigration.go.th/'),
     ],
     'Singapore': [
       BookmarkSite('ICA e-Services', 'https://www.ica.gov.sg/'),
-      BookmarkSite('SG Arrival Card', 'https://eservices.ica.gov.sg/sgarrivalcard/'),
+      BookmarkSite(
+          'SG Arrival Card', 'https://eservices.ica.gov.sg/sgarrivalcard/'),
     ],
     'Malaysia': [
-      BookmarkSite('Malaysia Digital Arrival Card', 'https://imigresen-online.imi.gov.my/mdac/main'),
+      BookmarkSite('Malaysia Digital Arrival Card',
+          'https://imigresen-online.imi.gov.my/mdac/main'),
       BookmarkSite('eVISA Malaysia', 'https://malaysiavisa.imi.gov.my/'),
     ],
   };
