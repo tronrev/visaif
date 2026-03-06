@@ -14,6 +14,19 @@ export default {
             headers.set('Content-Disposition', 'attachment; filename="visaif.zip"');
             return new Response(object.body, { headers });
         }
+        
+        // Serve Windows download
+        if (url.pathname === '/download/windows') {
+            const object = await env.BUCKET.get('visaif-windows.zip');
+            if (object === null) {
+                return new Response('Object Not Found', { status: 404 });
+            }
+            const headers = new Headers();
+            object.writeHttpMetadata(headers);
+            headers.set('etag', object.httpEtag);
+            headers.set('Content-Disposition', 'attachment; filename="visaif-windows.zip"');
+            return new Response(object.body, { headers });
+        }
 
         // Serve HTML
         if (url.pathname === '/' || url.pathname === '/index.html') {
@@ -118,7 +131,7 @@ export default {
                             <strong>macOS</strong>
                         </div>
                     </a>
-                    <a href="#" class="download-btn">
+                    <a href="/download/windows" class="download-btn">
                         <span class="icon">🪟</span>
                         <div class="text">
                             <span>Download for</span>
