@@ -84,8 +84,31 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
       try {
         // On iOS, delegate to the native Vision + ML Kit pipeline – the same
         // recogniser used by the live camera scanner.
+        // Show PassportCropScreen first so the user can rotate/zoom/align the
+        // MRZ zone, matching what the camera overlay does automatically.
         if (Platform.isIOS && _controller != null) {
-          final rawText = await _controller!.parseImagePath(picked.path);
+          if (!mounted) return;
+          final croppedBytes = await Navigator.push<Uint8List>(
+            context,
+            MaterialPageRoute(
+              builder: (_) => PassportCropScreen(imagePath: picked.path),
+            ),
+          );
+          if (croppedBytes == null || !mounted) return;
+
+          // Write cropped image to a temp file for the native pipeline.
+          final tempDir = await path_provider.getTemporaryDirectory();
+          final tempFile = File(
+            '${tempDir.path}/passport_crop_${DateTime.now().millisecondsSinceEpoch}.png',
+          );
+          await tempFile.writeAsBytes(croppedBytes);
+
+          final rawText = await _controller!.parseImagePath(tempFile.path);
+
+          // Clean up temp file.
+          try {
+            await tempFile.delete();
+          } catch (_) {}
           debugPrint('[MRZ-NATIVE] rawText from native pipeline:\n$rawText');
 
           if (rawText == null || rawText.isEmpty) {

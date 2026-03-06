@@ -1,7 +1,7 @@
-name: visaif
+name: Visaif
 description: Standalone visa autofill browser with passport profiles.
 publish_to: "none"
-version: 0.1.1+15
+version: 0.1.2+25
 
 environment:
   sdk: ">=3.3.0 <4.0.0"
