@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import 'package:mrz_parser/mrz_parser.dart';
-import 'package:visaif/src/features/profiles/profile.dart';
+import 'package:Visaif/src/features/profiles/profile.dart';
 import 'package:windows_ocr/windows_ocr.dart' as win_ocr;
 
 class PassportOcrService {

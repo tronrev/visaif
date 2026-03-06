@@ -7,8 +7,8 @@ import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart
 import 'package:image_picker/image_picker.dart';
 import 'package:mrz_parser/mrz_parser.dart';
 import 'package:path_provider/path_provider.dart' as path_provider;
-import 'package:visaif/src/features/profiles/passport_crop_screen.dart';
-import 'package:visaif/src/features/profiles/profile.dart';
+import 'package:Visaif/src/features/profiles/passport_crop_screen.dart';
+import 'package:Visaif/src/features/profiles/profile.dart';
 
 class MrzScanScreen extends StatefulWidget {
   const MrzScanScreen({super.key});

@@ -5,15 +5,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:visaif/src/features/browser/autofill/autofill_engine.dart';
-import 'package:visaif/src/features/browser/autofill/autofill_engine_ios.dart';
-import 'package:visaif/src/features/browser/cookie_store.dart';
-import 'package:visaif/src/features/browser/country_bookmarks.dart';
-import 'package:visaif/src/features/browser/credential_store.dart';
-import 'package:visaif/src/features/profiles/mrz_scan_screen.dart';
-import 'package:visaif/src/features/profiles/passport_ocr_service.dart';
-import 'package:visaif/src/features/profiles/profile.dart';
-import 'package:visaif/src/features/profiles/profile_providers.dart';
+import 'package:Visaif/src/features/browser/autofill/autofill_engine.dart';
+import 'package:Visaif/src/features/browser/autofill/autofill_engine_ios.dart';
+import 'package:Visaif/src/features/browser/cookie_store.dart';
+import 'package:Visaif/src/features/browser/country_bookmarks.dart';
+import 'package:Visaif/src/features/browser/credential_store.dart';
+import 'package:Visaif/src/features/profiles/mrz_scan_screen.dart';
+import 'package:Visaif/src/features/profiles/passport_ocr_service.dart';
+import 'package:Visaif/src/features/profiles/profile.dart';
+import 'package:Visaif/src/features/profiles/profile_providers.dart';
 
 class BrowserScreen extends ConsumerStatefulWidget {
   const BrowserScreen({super.key});

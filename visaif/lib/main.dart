@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:visaif/src/app.dart';
-import 'package:visaif/src/features/profiles/profile_providers.dart';
+import 'package:Visaif/src/app.dart';
+import 'package:Visaif/src/features/profiles/profile_providers.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();

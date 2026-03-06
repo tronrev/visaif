@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
-import 'package:visaif/src/features/profiles/profile.dart';
+import 'package:Visaif/src/features/profiles/profile.dart';
 
 abstract class ProfileRepository {
   List<PassportProfile> list();

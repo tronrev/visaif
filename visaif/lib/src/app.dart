@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:visaif/src/features/browser/browser_screen.dart';
-import 'package:visaif/src/features/profiles/profiles_screen.dart';
+import 'package:Visaif/src/features/browser/browser_screen.dart';
+import 'package:Visaif/src/features/profiles/profiles_screen.dart';
 
 class VisaifApp extends StatelessWidget {
   const VisaifApp({super.key});

@@ -8,7 +8,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:visaif/src/app.dart';
+import 'package:Visaif/src/app.dart';
 
 void main() {
   testWidgets('App starts on Profiles screen', (WidgetTester tester) async {
