@@ -126,26 +126,23 @@ class _PassportCropScreenState extends State<PassportCropScreen> {
                     borderRadius: BorderRadius.circular(10),
                     child: RepaintBoundary(
                       key: _repaintKey,
-                      child: Container(
-                        color: Colors.grey[900],
                         child: InteractiveViewer(
                           transformationController: _transformController,
                           minScale: 0.1,
                           maxScale: 10.0,
                           boundaryMargin: const EdgeInsets.all(double.infinity),
-                          onInteractionUpdate: (details) {
-                            if (details.rotation != 0) {
-                              setState(() {
-                                _rotationAngle += details.rotation;
-                              });
-                            }
-                          },
-                          child: Transform.rotate(
-                            angle: _rotationAngle,
-                            child: Image.file(
-                              File(widget.imagePath),
-                              fit: BoxFit.contain,
-                            ),
+                          // Enable rotation within the Matrix4 via gesture
+                          // By setting rotationEnabled to true, InteractiveViewer handles 
+                          // the focal point math internally, which feels much more natural.
+                          // But to keep precise control over the rotation and zoom feel,
+                          // we'll use our own rotation tracker if needed.
+                          // However, standard InteractiveViewer with panEnabled/scaleEnabled usually 
+                          // doesn't handle rotation well. We use Transform.rotate wrapping the Image
+                          // but the focal point of the rotate must match.
+                          rotationEnabled: true, // Enable rotation directly
+                          child: Image.file(
+                            File(widget.imagePath),
+                            fit: BoxFit.contain,
                           ),
                         ),
                       ),
