@@ -105,7 +105,8 @@ jobs:
       - name: Package Linux Build
         run: |
           cd visaif/build/linux/x64/release/bundle
-          zip -r ../../../../../visaif-linux.zip .
+          zip -r ${{ github.workspace }}/visaif-linux.zip .
+          cd ${{ github.workspace }}
 
       - name: Upload to R2
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
