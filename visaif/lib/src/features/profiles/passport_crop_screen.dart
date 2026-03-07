@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -27,6 +26,7 @@ class _PassportCropScreenState extends State<PassportCropScreen> {
 
   // Rotation state in radians
   double _rotationAngle = 0.0;
+  double _baseRotation = 0.0;
 
   @override
   void dispose() {
@@ -113,8 +113,6 @@ class _PassportCropScreenState extends State<PassportCropScreen> {
             ),
           ),
           const SizedBox(height: 40),
-
-          // Main interactive area
           Expanded(
             child: Center(
               child: Padding(
@@ -126,23 +124,30 @@ class _PassportCropScreenState extends State<PassportCropScreen> {
                     borderRadius: BorderRadius.circular(10),
                     child: RepaintBoundary(
                       key: _repaintKey,
+                      child: Container(
+                        color: Colors.grey[900],
                         child: InteractiveViewer(
                           transformationController: _transformController,
                           minScale: 0.1,
                           maxScale: 10.0,
                           boundaryMargin: const EdgeInsets.all(double.infinity),
-                          // Enable rotation within the Matrix4 via gesture
-                          // By setting rotationEnabled to true, InteractiveViewer handles 
-                          // the focal point math internally, which feels much more natural.
-                          // But to keep precise control over the rotation and zoom feel,
-                          // we'll use our own rotation tracker if needed.
-                          // However, standard InteractiveViewer with panEnabled/scaleEnabled usually 
-                          // doesn't handle rotation well. We use Transform.rotate wrapping the Image
-                          // but the focal point of the rotate must match.
-                          rotationEnabled: true, // Enable rotation directly
-                          child: Image.file(
-                            File(widget.imagePath),
-                            fit: BoxFit.contain,
+                          onInteractionStart: (details) {
+                            _baseRotation = _rotationAngle;
+                          },
+                          onInteractionUpdate: (details) {
+                            if (details.rotation != 0) {
+                              setState(() {
+                                _rotationAngle =
+                                    _baseRotation + details.rotation;
+                              });
+                            }
+                          },
+                          child: Transform.rotate(
+                            angle: _rotationAngle,
+                            child: Image.file(
+                              File(widget.imagePath),
+                              fit: BoxFit.contain,
+                            ),
                           ),
                         ),
                       ),
@@ -152,7 +157,6 @@ class _PassportCropScreenState extends State<PassportCropScreen> {
               ),
             ),
           ),
-          // Bottom hint
           const Padding(
             padding: EdgeInsets.all(20),
             child: Text(
