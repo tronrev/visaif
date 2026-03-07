@@ -529,10 +529,26 @@ nav .container {
     min-width: 250px;
     z-index: 1000;
     box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
-    animation: fadeIn 0.3s ease-out;
+    animation: dropdownFadeIn 0.3s ease-out;
 }
 
-.download-dropdown:hover .dropdown-content {
+.download-dropdown:hover .dropdown-content,
+.download-dropdown.active .dropdown-content {
+    display: block;
+}
+
+/* Safety bridge to prevent losing hover when moving from button to menu */
+.download-dropdown::after {
+    content: '';
+    position: absolute;
+    bottom: 100%;
+    left: 0;
+    width: 100%;
+    height: 20px; /* Bridge the gap */
+    display: none;
+}
+
+.download-dropdown:hover::after {
     display: block;
 }
 
@@ -619,6 +635,17 @@ footer {
     to { opacity: 1; transform: translateY(0); }
 }
 
+@keyframes dropdownFadeIn {
+    from { 
+        opacity: 0; 
+        transform: translateX(-50%) translateY(10px); 
+    }
+    to { 
+        opacity: 1; 
+        transform: translateX(-50%) translateY(0); 
+    }
+}
+
 @media (max-width: 768px) {
     .hero h1 { font-size: 3rem; }
     .hero p { font-size: 1.1rem; }
@@ -633,7 +660,26 @@ footer {
 
         // Serve JS
         if (url.pathname === '/script.js') {
-            const js = `console.log('Visaif landing page loaded');`;
+            const js = `
+                console.log('Visaif landing page loaded');
+                
+                const dropdown = document.querySelector('.download-dropdown');
+                let timeout;
+
+                if (dropdown) {
+                    dropdown.addEventListener('mouseenter', () => {
+                        clearTimeout(timeout);
+                        dropdown.classList.add('active');
+                    });
+
+                    dropdown.addEventListener('mouseleave', () => {
+                        // Keep visible for 3 seconds after mouse leaves
+                        timeout = setTimeout(() => {
+                            dropdown.classList.remove('active');
+                        }, 3000);
+                    });
+                }
+            `;
             return new Response(js, {
                 headers: { 'content-type': 'application/javascript;charset=UTF-8' },
             });
