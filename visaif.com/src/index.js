@@ -28,6 +28,19 @@ export default {
             return new Response(object.body, { headers });
         }
 
+        // Serve Linux download
+        if (url.pathname === '/download/linux') {
+            const object = await env.BUCKET.get('visaif-linux.zip');
+            if (object === null) {
+                return new Response('Object Not Found', { status: 404 });
+            }
+            const headers = new Headers();
+            object.writeHttpMetadata(headers);
+            headers.set('etag', object.httpEtag);
+            headers.set('Content-Disposition', 'attachment; filename="visaif-linux.zip"');
+            return new Response(object.body, { headers });
+        }
+
         // Serve HTML
         if (url.pathname === '/' || url.pathname === '/index.html') {
             const html = `<!DOCTYPE html>
@@ -156,7 +169,7 @@ export default {
                             <strong>Windows</strong>
                         </div>
                     </a>
-                    <a href="#" class="download-btn">
+                    <a href="/download/linux" class="download-btn">
                         <span class="icon">🐧</span>
                         <div class="text">
                             <span>Download for</span>
