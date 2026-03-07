@@ -41,6 +41,30 @@ export default {
             return new Response(object.body, { headers });
         }
 
+        // Serve Android APK
+        if (url.pathname === '/download/android') {
+            const object = await env.BUCKET.get('visaif-android.apk');
+            if (object === null) {
+                return new Response('Object Not Found', { status: 404 });
+            }
+            const headers = new Headers();
+            object.writeHttpMetadata(headers);
+            headers.set('etag', object.httpEtag);
+            headers.set('Content-Disposition', 'attachment; filename="visaif-android.apk"');
+            return new Response(object.body, { headers });
+        }
+
+        // Serve Android APK Hash
+        if (url.pathname === '/download/android/hash') {
+            const object = await env.BUCKET.get('visaif-android.apk.sha256');
+            if (object === null) {
+                return new Response('Object Not Found', { status: 404 });
+            }
+            return new Response(object.body, {
+                headers: { 'content-type': 'text/plain;charset=UTF-8' },
+            });
+        }
+
         // Serve HTML
         if (url.pathname === '/' || url.pathname === '/index.html') {
             const html = `<!DOCTYPE html>
@@ -148,13 +172,38 @@ export default {
                             </a>
                         </div>
                     </div>
-                    <a href="#" class="download-btn">
-                        <span class="icon">🤖</span>
-                        <div class="text">
-                            <span>Get it on</span>
-                            <strong>Google Play</strong>
+                    <div class="download-dropdown">
+                        <a href="#" class="download-btn">
+                            <span class="icon">🤖</span>
+                            <div class="text">
+                                <span>Get it for</span>
+                                <strong>Android</strong>
+                            </div>
+                        </a>
+                        <div class="dropdown-content">
+                            <a href="/download/android" class="dropdown-item">
+                                <span class="item-icon">📦</span>
+                                <div class="item-text">
+                                    <strong>Download APK</strong>
+                                    <span>Direct Installation</span>
+                                </div>
+                            </a>
+                            <a href="/download/android/hash" class="dropdown-item">
+                                <span class="item-icon">🔑</span>
+                                <div class="item-text">
+                                    <strong>SHA-256 Hash</strong>
+                                    <span>Verify your download</span>
+                                </div>
+                            </a>
+                            <a href="#" class="dropdown-item disabled">
+                                <span class="item-icon">🤖</span>
+                                <div class="item-text">
+                                    <strong>Google Play</strong>
+                                    <span>Currently Unavailable</span>
+                                </div>
+                            </a>
                         </div>
-                    </a>
+                    </div>
                     <a href="/download/macos" class="download-btn">
                         <span class="icon">💻</span>
                         <div class="text">
@@ -676,10 +725,10 @@ footer {
             const js = `
                 console.log('Visaif landing page loaded');
                 
-                const dropdown = document.querySelector('.download-dropdown');
-                let timeout;
+                const dropdowns = document.querySelectorAll('.download-dropdown');
 
-                if (dropdown) {
+                dropdowns.forEach(dropdown => {
+                    let timeout;
                     dropdown.addEventListener('mouseenter', () => {
                         clearTimeout(timeout);
                         dropdown.classList.add('active');
@@ -691,7 +740,7 @@ footer {
                             dropdown.classList.remove('active');
                         }, 3000);
                     });
-                }
+                });
             `;
             return new Response(js, {
                 headers: { 'content-type': 'application/javascript;charset=UTF-8' },

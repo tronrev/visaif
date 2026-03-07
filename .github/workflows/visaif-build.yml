@@ -30,11 +30,28 @@ jobs:
           cd visaif
           flutter build apk --release
 
+      - name: Generate SHA-256 Hash
+        run: |
+          sha256sum visaif/build/app/outputs/flutter-apk/app-release.apk > visaif-android.apk.sha256
+          cp visaif/build/app/outputs/flutter-apk/app-release.apk visaif-android.apk
+
+      - name: Upload to R2
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: |
+            r2 object put visaif/visaif-android.apk --file=visaif-android.apk
+            r2 object put visaif/visaif-android.apk.sha256 --file=visaif-android.apk.sha256
+
       - name: Upload Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: visaif-android
-          path: visaif/build/app/outputs/flutter-apk/app-release.apk
+          path: |
+            visaif-android.apk
+            visaif-android.apk.sha256
 
   build-windows:
     runs-on: windows-latest
