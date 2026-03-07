@@ -14,7 +14,7 @@ export default {
             headers.set('Content-Disposition', 'attachment; filename="visaif.zip"');
             return new Response(object.body, { headers });
         }
-        
+
         // Serve Windows download
         if (url.pathname === '/download/windows') {
             const object = await env.BUCKET.get('visaif-windows.zip');
@@ -110,13 +110,31 @@ export default {
                 <h2>Ready to Start Your Journey?</h2>
                 <p>Download Visaif on any platform and travel with confidence.</p>
                 <div class="download-grid">
-                    <a href="#" class="download-btn">
-                        <span class="icon">🍎</span>
-                        <div class="text">
-                            <span>Download on the</span>
-                            <strong>App Store</strong>
+                    <div class="download-dropdown">
+                        <a href="#" class="download-btn">
+                            <span class="icon">🍎</span>
+                            <div class="text">
+                                <span>Download for</span>
+                                <strong>iOS</strong>
+                            </div>
+                        </a>
+                        <div class="dropdown-content">
+                            <a href="https://testflight.apple.com/join/qUqTwPKS" class="dropdown-item">
+                                <span class="item-icon">🚀</span>
+                                <div class="item-text">
+                                    <strong>TestFlight</strong>
+                                    <span>Try the beta version</span>
+                                </div>
+                            </a>
+                            <a href="#" class="dropdown-item disabled">
+                                <span class="item-icon">🍎</span>
+                                <div class="item-text">
+                                    <strong>App Store</strong>
+                                    <span>Coming Soon</span>
+                                </div>
+                            </a>
                         </div>
-                    </a>
+                    </div>
                     <a href="#" class="download-btn">
                         <span class="icon">🤖</span>
                         <div class="text">
@@ -490,6 +508,72 @@ nav .container {
 
 .download-btn .text strong {
     font-size: 1.2rem;
+}
+
+/* Dropdown Logic */
+.download-dropdown {
+    position: relative;
+}
+
+.dropdown-content {
+    display: none;
+    position: absolute;
+    bottom: 110%;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(15, 23, 42, 0.9);
+    backdrop-filter: blur(20px);
+    border: 1px solid var(--glass-border);
+    border-radius: 20px;
+    padding: 1rem;
+    min-width: 250px;
+    z-index: 1000;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+    animation: fadeIn 0.3s ease-out;
+}
+
+.download-dropdown:hover .dropdown-content {
+    display: block;
+}
+
+.dropdown-item {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    padding: 1rem;
+    text-decoration: none;
+    color: white;
+    border-radius: 12px;
+    transition: background 0.3s, transform 0.2s;
+}
+
+.dropdown-item:hover {
+    background: rgba(255, 255, 255, 0.05);
+    transform: scale(1.02);
+}
+
+.dropdown-item.disabled {
+    opacity: 0.5;
+    cursor: default;
+    pointer-events: none;
+}
+
+.item-icon {
+    font-size: 1.5rem;
+}
+
+.item-text {
+    text-align: left;
+}
+
+.item-text strong {
+    display: block;
+    font-size: 1rem;
+}
+
+.item-text span {
+    font-size: 0.8rem;
+    color: var(--text-muted);
 }
 
 /* Footer */
