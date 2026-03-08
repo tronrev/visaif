@@ -726,19 +726,36 @@ footer {
                 console.log('Visaif landing page loaded');
                 
                 const dropdowns = document.querySelectorAll('.download-dropdown');
+                const timeouts = new Map();
 
                 dropdowns.forEach(dropdown => {
-                    let timeout;
                     dropdown.addEventListener('mouseenter', () => {
-                        clearTimeout(timeout);
+                        // Close all other dropdowns immediately
+                        dropdowns.forEach(other => {
+                            if (other !== dropdown) {
+                                other.classList.remove('active');
+                                if (timeouts.has(other)) {
+                                    clearTimeout(timeouts.get(other));
+                                    timeouts.delete(other);
+                                }
+                            }
+                        });
+
+                        // Clear hide timeout for this one
+                        if (timeouts.has(dropdown)) {
+                            clearTimeout(timeouts.get(dropdown));
+                            timeouts.delete(dropdown);
+                        }
                         dropdown.classList.add('active');
                     });
 
                     dropdown.addEventListener('mouseleave', () => {
                         // Keep visible for 3 seconds after mouse leaves
-                        timeout = setTimeout(() => {
+                        const timeout = setTimeout(() => {
                             dropdown.classList.remove('active');
+                            timeouts.delete(dropdown);
                         }, 3000);
+                        timeouts.set(dropdown, timeout);
                     });
                 });
             `;
