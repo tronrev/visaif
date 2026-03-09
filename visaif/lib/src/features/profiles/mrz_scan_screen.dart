@@ -118,62 +118,76 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
             return;
           }
 
-          // 1. Split, clean noise chars (same regex as Flutter path), filter empty
+          // 1. Split, clean noise chars, filter empty, track source indices
           final mrzNoiseRegex = RegExp(r'[^A-Z0-9<]');
-          final rawLines = rawText
-              .split('\n')
-              .map((l) => l
-                  .trim()
-                  .replaceAll(' ', '')
-                  .toUpperCase()
-                  .replaceAll(mrzNoiseRegex, ''))
-              .where((l) => l.isNotEmpty)
-              .toList();
+          final rawLines = rawText.split('\n').map((l) {
+            return l
+                .trim()
+                .replaceAll(' ', '')
+                .toUpperCase()
+                .replaceAll(mrzNoiseRegex, '');
+          }).toList();
 
-          debugPrint('[MRZ-NATIVE] cleaned lines (${rawLines.length}):');
+          // Helper to track where a candidate came from to avoid using the same
+          // image line twice.
+          final candidates = <_MRZCandidate>[];
+
           for (int i = 0; i < rawLines.length; i++) {
-            debugPrint(
-                '[MRZ-NATIVE]   [$i] "${rawLines[i]}" (len=${rawLines[i].length})');
+            final line = rawLines[i];
+            if (line.isEmpty) continue;
+            candidates.add(_MRZCandidate(text: line, sourceIndices: {i}));
           }
 
           // 2. Try merging adjacent short lines to reconstruct a full MRZ line
           // (Vision detection can split a single MRZ line into multiple observations)
-          final mergedCandidates = <String>[];
+          final initialCount = candidates.length;
+          for (int i = 0; i < initialCount - 1; i++) {
+            final c1 = candidates[i];
+            final c2 = candidates[i + 1];
+            final mergedStr = c1.text + c2.text;
+            if (mergedStr.length >= 25) {
+              candidates.add(_MRZCandidate(
+                text: mergedStr,
+                sourceIndices: {...c1.sourceIndices, ...c2.sourceIndices},
+              ));
+            }
 
-          // Keep lines that already look like a valid MRZ length (30, 36, or 44 chars)
-          for (final line in rawLines) {
-            if (line.length >= 25) mergedCandidates.add(line);
-          }
-
-          // Try concatenating consecutive pairs/triples of short lines
-          for (int i = 0; i < rawLines.length - 1; i++) {
-            final twoMerge = rawLines[i] + rawLines[i + 1];
-            if (twoMerge.length >= 25) mergedCandidates.add(twoMerge);
-            if (i < rawLines.length - 2) {
-              final threeMerge =
-                  rawLines[i] + rawLines[i + 1] + rawLines[i + 2];
-              if (threeMerge.length >= 25) mergedCandidates.add(threeMerge);
+            if (i < initialCount - 2) {
+              final c3 = candidates[i + 2];
+              final mergedStr3 = c1.text + c2.text + c3.text;
+              if (mergedStr3.length >= 25) {
+                candidates.add(_MRZCandidate(
+                  text: mergedStr3,
+                  sourceIndices: {
+                    ...c1.sourceIndices,
+                    ...c2.sourceIndices,
+                    ...c3.sourceIndices
+                  },
+                ));
+              }
             }
           }
 
-          // Deduplicate while preserving order
-          final seen = <String>{};
-          final rawCandidates = mergedCandidates.where(seen.add).toList();
-
           // 3. Apply OCR substitutions to generate corrected variants.
-          //    Rules derived from MRZ field constraints:
-          //    - Name-line (starts with doc-type letter, e.g. P): positions 5+
-          //      are the name field → only A-Z and < are valid, so any digit
-          //      is an OCR error for a letter.
-          //    - Data-line numeric-only positions (DoB, expiry): letters there
-          //      are OCR errors for digits.
+          final expandedCandidates = <_MRZCandidate>[...candidates];
+
           String fixNameLine(String line) {
             if (line.length < 5) return line;
-            // First char is doc type (must be letter), handle pos 1 (<→O confusion)
-            final fixedPos1 = line[1] == 'O' ? '<' : line[1];
-            final prefix = line[0] + fixedPos1 + line.substring(2, 5);
+            // Only fix if it actually looks like a name line (contains <<)
+            if (!line.contains('<<')) return line;
+
+            // Fix doc type prefix common confusions
+            var prefix = line.substring(0, 5);
+            if (prefix.startsWith('E')) {
+              prefix = 'P' + prefix.substring(1);
+            }
+
+            // Positions 1-4: confused O/0
+            final pos1 = prefix[1] == 'O' ? '<' : prefix[1];
+            prefix = prefix[0] + pos1 + prefix.substring(2);
+
             // Everything after position 4 is name: 0-9 → letters
-            final name = line.substring(5).split('').map((c) {
+            final namePart = line.substring(5).split('').map((c) {
               switch (c) {
                 case '0':
                   return 'O';
@@ -187,52 +201,77 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
                   return c;
               }
             }).join('');
-            return prefix + name;
+            return prefix + namePart;
           }
 
-          // Expand candidates with their corrected variants
-          final allCandidates = <String>[...rawCandidates];
-          for (final c in rawCandidates) {
-            if (c.length >= 30) {
-              // Name line: starts with doc type (P, V, A, C, I)
-              final docType = c[0];
-              if ('PVACI'.contains(docType)) {
-                final fixed = fixNameLine(c);
-                if (fixed != c) {
-                  debugPrint('[MRZ-NATIVE] 🔧 Name-line fix: "$c" → "$fixed"');
-                  allCandidates.add(fixed);
+          for (final cand in candidates) {
+            final text = cand.text;
+            if (text.length >= 30) {
+              // Name line candidates
+              if ('PVACI'.contains(text[0])) {
+                final fixed = fixNameLine(text);
+                if (fixed != text) {
+                  debugPrint(
+                      '[MRZ-NATIVE] 🔧 Name-line fix: "$text" → "$fixed"');
+                  expandedCandidates.add(cand.copyWith(text: fixed));
                 }
-              } else {
-                // Data line: fix strictly-numeric positions, then try O↔0 swaps
-                // in the optional data zone (TD3 positions 28-41).
-                // mrz_parser's check digit validation picks the right combo.
-                final variants = _dataLineVariants(c);
-                for (final v in variants) {
-                  if (v != c && !allCandidates.contains(v)) {
-                    debugPrint('[MRZ-NATIVE] 🔧 Data-line variant: "$v"');
-                    allCandidates.add(v);
-                  }
+              }
+
+              // Data line variants
+              final variants = _dataLineVariants(text);
+              for (final v in variants) {
+                if (v != text) {
+                  expandedCandidates.add(cand.copyWith(text: v));
                 }
               }
             }
           }
 
+          // Deduplicate
+          final seen = <String>{};
+          final finalCandidates = expandedCandidates.where((c) {
+            final key = '${c.text}_${c.sourceIndices.join(",")}';
+            return seen.add(key);
+          }).toList();
+
           debugPrint(
-              '[MRZ-NATIVE] total candidates incl. substituted (${allCandidates.length}):');
-          for (int i = 0; i < allCandidates.length; i++) {
+              '[MRZ-NATIVE] total candidates incl. substitutions (${finalCandidates.length}):');
+          for (int i = 0; i < finalCandidates.length; i++) {
             debugPrint(
-                '[MRZ-NATIVE]   [$i] "${allCandidates[i]}" (len=${allCandidates[i].length})');
+                '[MRZ-NATIVE]   [$i] "${finalCandidates[i].text}" (src=${finalCandidates[i].sourceIndices})');
           }
 
-          // 4. Exhaustive 2-line parse across all candidates (incl. corrected)
+          // 4. Exhaustive search across candidates with validation
           MRZResult? finalResult;
+
+          bool isValid(MRZResult r) {
+            // Validation: Country codes must NOT contain digits
+            final alphaRegex = RegExp(r'^[A-Z<]+$');
+            if (!alphaRegex.hasMatch(r.countryCode)) return false;
+            if (!alphaRegex.hasMatch(r.nationalityCountryCode)) return false;
+
+            // Prevent obvious data lines misidentified as names
+            if (RegExp(r'\d').hasMatch(r.surnames) && r.surnames.length < 5) {
+              return false;
+            }
+            return true;
+          }
+
+          bool overlap(Iterable<int> a, Iterable<int> b) =>
+              a.any((e) => b.contains(e));
+
           outer:
-          for (int a = 0; a < allCandidates.length; a++) {
-            for (int b = 0; b < allCandidates.length; b++) {
+          for (int a = 0; a < finalCandidates.length; a++) {
+            for (int b = 0; b < finalCandidates.length; b++) {
               if (a == b) continue;
-              final attempt = [allCandidates[a], allCandidates[b]];
-              final r = MRZParser.tryParse(attempt);
-              if (r != null) {
+              final candA = finalCandidates[a];
+              final candB = finalCandidates[b];
+
+              // CRITICAL: Prevent using the same line in the image for multiple parts
+              if (overlap(candA.sourceIndices, candB.sourceIndices)) continue;
+
+              final r = MRZParser.tryParse([candA.text, candB.text]);
+              if (r != null && isValid(r)) {
                 debugPrint('[MRZ-NATIVE] ✅ Parsed with candidates [$a, $b]');
                 finalResult = r;
                 break outer;
@@ -241,33 +280,37 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
           }
 
           if (finalResult == null) {
-            for (int a = 0; a < allCandidates.length; a++) {
-              for (int b = 0; b < allCandidates.length; b++) {
-                for (int c = 0; c < allCandidates.length; c++) {
+            outer3:
+            for (int a = 0; a < finalCandidates.length; a++) {
+              for (int b = 0; b < finalCandidates.length; b++) {
+                for (int c = 0; c < finalCandidates.length; c++) {
                   if (a == b || b == c || a == c) continue;
-                  final attempt = [
-                    allCandidates[a],
-                    allCandidates[b],
-                    allCandidates[c]
-                  ];
-                  final r = MRZParser.tryParse(attempt);
-                  if (r != null) {
+                  final candA = finalCandidates[a];
+                  final candB = finalCandidates[b];
+                  final candC = finalCandidates[c];
+
+                  if (overlap(candA.sourceIndices, candB.sourceIndices) ||
+                      overlap(candB.sourceIndices, candC.sourceIndices) ||
+                      overlap(candA.sourceIndices, candC.sourceIndices))
+                    continue;
+
+                  final r =
+                      MRZParser.tryParse([candA.text, candB.text, candC.text]);
+                  if (r != null && isValid(r)) {
                     debugPrint(
                         '[MRZ-NATIVE] ✅ Parsed with candidates [$a, $b, $c]');
                     finalResult = r;
-                    break;
+                    break outer3;
                   }
                 }
-                if (finalResult != null) break;
               }
-              if (finalResult != null) break;
             }
           }
 
           if (finalResult == null) {
             debugPrint('[MRZ-NATIVE] All parse attempts failed.');
             _showError(
-                'Could not parse MRZ. Please try again with better lighting.');
+                'Could not parse MRZ. Please ensure the MRZ is clear and not cropped.');
             return;
           }
           _onParsed(finalResult);
@@ -455,5 +498,22 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
   @override
   void dispose() {
     super.dispose();
+  }
+}
+
+class _MRZCandidate {
+  final String text;
+  final Set<int> sourceIndices;
+
+  const _MRZCandidate({
+    required this.text,
+    required this.sourceIndices,
+  });
+
+  _MRZCandidate copyWith({String? text, Set<int>? sourceIndices}) {
+    return _MRZCandidate(
+      text: text ?? this.text,
+      sourceIndices: sourceIndices ?? this.sourceIndices,
+    );
   }
 }
