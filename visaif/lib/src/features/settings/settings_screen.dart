@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:Visaif/src/features/profiles/profile.dart';
 import 'package:Visaif/src/features/profiles/profile_providers.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -32,18 +33,23 @@ class SettingsScreen extends ConsumerWidget {
                   title: Text(profile.displayName),
                   subtitle:
                       Text('${profile.nationality} • ${profile.passportNo}'),
-                  trailing: IconButton(
-                    icon: const Icon(Icons.delete_outline, color: Colors.red),
-                    onPressed: () => _confirmDelete(
-                        context, ref, profile.id, profile.displayName),
-                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) =>
+                            _ProfileDetailScreen(profile: profile),
+                      ),
+                    );
+                  },
                 )),
           const Divider(),
           _buildSectionHeader(context, 'About Visaif'),
-          ListTile(
-            leading: const Icon(Icons.info_outline),
-            title: const Text('Version'),
-            trailing: const Text('0.1.2+25'),
+          const ListTile(
+            leading: Icon(Icons.info_outline),
+            title: Text('Version'),
+            trailing: Text('0.1.2+25'),
           ),
           ListTile(
             leading: const Icon(Icons.language),
@@ -83,15 +89,78 @@ class SettingsScreen extends ConsumerWidget {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     }
   }
+}
 
-  Future<void> _confirmDelete(
-      BuildContext context, WidgetRef ref, String id, String name) async {
+class _ProfileDetailScreen extends ConsumerWidget {
+  final PassportProfile profile;
+
+  const _ProfileDetailScreen({required this.profile});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Profile Details'),
+      ),
+      body: ListView(
+        children: [
+          _buildDetailItem('Display Name', profile.displayName),
+          const Divider(),
+          _buildDetailItem('Given Name', profile.givenName),
+          _buildDetailItem('Surname', profile.surname),
+          if (profile.middleName != null && profile.middleName!.isNotEmpty)
+            _buildDetailItem('Middle Name', profile.middleName!),
+          _buildDetailItem('Passport No', profile.passportNo),
+          _buildDetailItem('Nationality', profile.nationality),
+          _buildDetailItem('Issuing Country', profile.issuingCountry),
+          _buildDetailItem('Sex', profile.sex),
+          _buildDetailItem('Date of Birth', profile.dateOfBirthIso),
+          if (profile.placeOfBirth != null && profile.placeOfBirth!.isNotEmpty)
+            _buildDetailItem('Place of Birth', profile.placeOfBirth!),
+          if (profile.issueDateIso != null && profile.issueDateIso!.isNotEmpty)
+            _buildDetailItem('Issue Date', profile.issueDateIso!),
+          _buildDetailItem('Expiry Date', profile.expiryDateIso),
+          if (profile.phone != null && profile.phone!.isNotEmpty)
+            _buildDetailItem('Phone', profile.phone!),
+          if (profile.email != null && profile.email!.isNotEmpty)
+            _buildDetailItem('Email', profile.email!),
+          const SizedBox(height: 32),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16.0),
+            child: ElevatedButton.icon(
+              onPressed: () => _confirmDelete(context, ref),
+              icon: const Icon(Icons.delete_outline),
+              label: const Text('Delete Profile'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.red.shade50,
+                foregroundColor: Colors.red,
+                minimumSize: const Size.fromHeight(50),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDetailItem(String label, String value) {
+    return ListTile(
+      title:
+          Text(label, style: const TextStyle(fontSize: 12, color: Colors.grey)),
+      subtitle: Text(value,
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
+      dense: true,
+    );
+  }
+
+  Future<void> _confirmDelete(BuildContext context, WidgetRef ref) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Delete Profile?'),
         content: Text(
-            'Are you sure you want to delete the profile for "$name"? This action cannot be undone.'),
+            'Are you sure you want to delete the profile for "${profile.displayName}"? This action cannot be undone.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -107,10 +176,11 @@ class SettingsScreen extends ConsumerWidget {
     );
 
     if (confirmed == true) {
-      ref.read(profilesProvider.notifier).remove(id);
+      ref.read(profilesProvider.notifier).remove(profile.id);
       if (context.mounted) {
+        Navigator.pop(context); // Close detail screen
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Profile "$name" deleted')),
+          SnackBar(content: Text('Profile "${profile.displayName}" deleted')),
         );
       }
     }
