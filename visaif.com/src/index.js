@@ -65,6 +65,90 @@ export default {
             });
         }
 
+        // Serve Privacy Policy
+        if (url.pathname === '/privacy') {
+            const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Privacy Policy - Visaif</title>
+    <link rel="stylesheet" href="/style.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <nav>
+        <div class="container">
+            <div class="logo">
+                <a href="/" style="text-decoration: none; color: white;"><span class="logo-text">Visaif</span></a>
+            </div>
+            <div class="nav-links">
+                <a href="/#features">Features</a>
+                <a href="/#download" class="btn-primary">Download</a>
+            </div>
+        </div>
+    </nav>
+
+    <main class="container" style="padding-top: 10rem; padding-bottom: 5rem; max-width: 800px;">
+        <h1 class="gradient-text" style="font-size: 3rem; margin-bottom: 2rem;">Privacy Policy</h1>
+        
+        <section style="background: var(--glass); border: 1px solid var(--glass-border); border-radius: 24px; padding: 3rem; margin-bottom: 2rem;">
+            <p style="font-size: 1.1rem; margin-bottom: 1.5rem; color: var(--text-light);">
+                At Visaif, we take your privacy seriously. This policy describes how we handle information in our mobile and desktop applications.
+            </p>
+
+            <h2 style="font-size: 1.8rem; margin-bottom: 1rem; color: var(--text-light);">No Personal Data Collection</h2>
+            <p style="color: var(--text-muted); margin-bottom: 1.5rem;">
+                <strong>Visaif does NOT collect, store, or transmit your personal information to our servers.</strong> 
+                All passport details, photos, and MRZ data processed by the app remain strictly on your local device. 
+                We do not have access to your documents, and we never will.
+            </p>
+
+            <h2 style="font-size: 1.8rem; margin-bottom: 1rem; color: var(--text-light);">Local Processing Only</h2>
+            <p style="color: var(--text-muted); margin-bottom: 1.5rem;">
+                The MRZ (Machine Readable Zone) recognition and OCR (Optical Character Recognition) features perform all computations locally. 
+                No images or extracted data are uploaded to the cloud for processing.
+            </p>
+
+            <h2 style="font-size: 1.8rem; margin-bottom: 1rem; color: var(--text-light);">Third-Party Services</h2>
+            <p style="color: var(--text-muted); margin-bottom: 1.5rem;">
+                The application includes a built-in browser to help you navigate official government websites. 
+                When you use this browser, you are interacting directly with those third-party websites. 
+                Visaif provides autofill capabilities for your convenience, but the data is only filled at your explicit request. 
+                Please refer to the privacy policies of the government websites you visit.
+            </p>
+
+            <h2 style="font-size: 1.8rem; margin-bottom: 1rem; color: var(--text-light);">Updates</h2>
+            <p style="color: var(--text-muted);">
+                We may update this policy periodically to reflect changes in our practices. 
+                The latest version will always be available on this page.
+            </p>
+        </section>
+
+        <p style="text-align: center; color: var(--text-muted);">Last Updated: March 2026</p>
+    </main>
+
+    <footer>
+        <div class="container">
+            <div class="footer-content">
+                <div class="footer-logo">Visaif</div>
+                <p>&copy; 2026 Visaif. All rights reserved.</p>
+                <div class="social-links">
+                    <a href="/">Home</a>
+                    <a href="/#download">Download</a>
+                </div>
+            </div>
+        </div>
+    </footer>
+</body>
+</html>`;
+            return new Response(html, {
+                headers: { 'content-type': 'text/html;charset=UTF-8' },
+            });
+        }
+
         // Serve HTML
         if (url.pathname === '/' || url.pathname === '/index.html') {
             const html = `<!DOCTYPE html>
@@ -236,6 +320,7 @@ export default {
                 <div class="footer-logo">Visaif</div>
                 <p>&copy; 2026 Visaif. All rights reserved.</p>
                 <div class="social-links">
+                    <a href="/privacy">Privacy Policy</a>
                     <a href="#">Twitter</a>
                     <a href="#">Instagram</a>
                     <a href="#">LinkedIn</a>

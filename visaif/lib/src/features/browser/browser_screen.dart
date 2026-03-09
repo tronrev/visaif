@@ -4,6 +4,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:Visaif/src/features/browser/autofill/autofill_engine.dart';
 import 'package:Visaif/src/features/browser/autofill/autofill_engine_ios.dart';
@@ -378,7 +379,11 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
       color: Colors.blueGrey.withValues(alpha: 0.06),
       child: Row(
         children: [
-          Image.asset('assets/logo.png', width: 24, height: 24),
+          IconButton(
+            onPressed: () => context.push('/settings'),
+            tooltip: 'Settings / Profiles',
+            icon: Image.asset('assets/logo.png', width: 24, height: 24),
+          ),
           const SizedBox(width: 8),
           SizedBox(
             width: 170,
