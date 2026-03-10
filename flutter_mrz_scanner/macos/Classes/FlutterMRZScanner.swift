@@ -2,7 +2,7 @@ import FlutterMacOS
 import Foundation
 import AVFoundation
 
-public class FlutterMRZScanner: NSObject, FlutterPlatformView, MRZScannerViewDelegate {
+public class FlutterMRZScanner: NSObject, MRZScannerViewDelegate {
     let frame: NSRect
     let viewId: Int64
     let channel: FlutterMethodChannel
