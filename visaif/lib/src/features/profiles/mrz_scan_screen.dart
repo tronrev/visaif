@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_mrz_scanner/flutter_mrz_scanner.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:image_picker/image_picker.dart';
@@ -11,7 +12,8 @@ import 'package:Visaif/src/features/profiles/passport_crop_screen.dart';
 import 'package:Visaif/src/features/profiles/profile.dart';
 
 class MrzScanScreen extends StatefulWidget {
-  const MrzScanScreen({super.key});
+  final bool debug;
+  const MrzScanScreen({super.key, this.debug = false});
 
   @override
   State<MrzScanScreen> createState() => _MrzScanScreenState();
@@ -22,6 +24,8 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
   bool _isParsed = false;
   bool _isProcessing = false;
   bool _isPicking = false; // guards against concurrent pickImage() calls
+
+  static const _macosOcrChannel = MethodChannel('mrz_ocr');
 
   @override
   Widget build(BuildContext context) {
@@ -86,7 +90,10 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
         // recogniser used by the live camera scanner.
         // Show PassportCropScreen first so the user can rotate/zoom/align the
         // MRZ zone, matching what the camera overlay does automatically.
-        if (Platform.isIOS && _controller != null) {
+        // On iOS or macOS, delegate to native Vision pipeline.
+        final isApple = Platform.isIOS || Platform.isMacOS;
+
+        if (isApple) {
           if (!mounted) return;
           final croppedBytes = await Navigator.push<Uint8List>(
             context,
@@ -98,12 +105,25 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
 
           // Write cropped image to a temp file for the native pipeline.
           final tempDir = await path_provider.getTemporaryDirectory();
+          if (!await tempDir.exists()) {
+            await tempDir.create(recursive: true);
+          }
           final tempFile = File(
             '${tempDir.path}/passport_crop_${DateTime.now().millisecondsSinceEpoch}.png',
           );
           await tempFile.writeAsBytes(croppedBytes);
 
-          final rawText = await _controller!.parseImagePath(tempFile.path);
+          String? rawText;
+          if (Platform.isIOS && _controller != null) {
+            rawText = await _controller!.parseImagePath(tempFile.path);
+          } else if (Platform.isMacOS) {
+            try {
+              rawText = await _macosOcrChannel.invokeMethod<String>(
+                  'recognizeText', {'path': tempFile.path});
+            } catch (e) {
+              debugPrint('[MRZ-MACOS] OCR error: $e');
+            }
+          }
 
           // Clean up temp file.
           try {
@@ -120,6 +140,14 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
 
           // 1. Split, clean noise chars, filter empty, track source indices
           final rawLines = rawText.split('\n');
+          final log = StringBuffer();
+          if (widget.debug) {
+            log.writeln('=== MRZ Native Parsing Debug ===');
+            log.writeln('Raw OCR lines:');
+            for (var i = 0; i < rawLines.length; i++) {
+              log.writeln('  [$i] "${rawLines[i]}"');
+            }
+          }
 
           // Helper to track where a candidate came from to avoid using the same
           // image line twice.
@@ -137,6 +165,17 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
             line = line.replaceAll(mrzNoiseRegex, '');
 
             if (line.length < 10) continue;
+
+            // mrz_parser is strict about 44 chars. If we have trailing noise
+            // (e.g. 46 chars because of edge-of-page symbols), truncate.
+            if (line.length > 44) {
+              final truncated = line.substring(0, 44);
+              if (widget.debug) {
+                log.writeln(
+                    'Truncated candidate line from ${line.length} to 44: "$truncated"');
+              }
+              line = truncated;
+            }
 
             candidates.add(_MRZCandidate(text: line, sourceIndices: {i}));
 
@@ -285,6 +324,14 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
             return seen.add(key);
           }).toList();
 
+          if (widget.debug) {
+            log.writeln(
+                'Total candidates incl. substitutions (${finalCandidates.length}):');
+            for (int i = 0; i < finalCandidates.length; i++) {
+              log.writeln(
+                  '  [$i] "${finalCandidates[i].text}" (src=${finalCandidates[i].sourceIndices})');
+            }
+          }
           debugPrint(
               '[MRZ-NATIVE] total candidates incl. substitutions (${finalCandidates.length}):');
           for (int i = 0; i < finalCandidates.length; i++) {
@@ -358,6 +405,10 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
           }
 
           if (finalResult == null) {
+            if (widget.debug) {
+              log.writeln('All parse attempts failed.');
+              _showDebugLog(log.toString());
+            }
             debugPrint('[MRZ-NATIVE] All parse attempts failed.');
             _showError(
                 'Could not parse MRZ. Please ensure the MRZ is clear and not cropped.');
@@ -380,6 +431,9 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
         TextRecognizer? textRecognizer;
         try {
           final tempDir = await path_provider.getTemporaryDirectory();
+          if (!await tempDir.exists()) {
+            await tempDir.create(recursive: true);
+          }
           final tempFile = File(
               '${tempDir.path}/passport_crop_${DateTime.now().millisecondsSinceEpoch}.png');
           await tempFile.writeAsBytes(croppedBytes);
@@ -444,6 +498,32 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(msg), duration: const Duration(seconds: 4)),
+    );
+  }
+
+  void _showDebugLog(String text) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.of(context).size.height * 0.75,
+          child: Column(
+            children: [
+              const ListTile(title: Text('MRZ Parsing Debug Log')),
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(12),
+                  child: SelectableText(
+                    text,
+                    style: const TextStyle(fontFamily: 'Courier', fontSize: 12),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -533,10 +613,25 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
 
     // Also try all-O→0 swap in optional zone
     final allZero = base.split('');
+    bool hasO = false;
     for (int i = 28; i <= 41 && i < allZero.length; i++) {
-      if (allZero[i] == 'O') allZero[i] = '0';
+      if (allZero[i] == 'O') {
+        allZero[i] = '0';
+        hasO = true;
+      }
     }
-    variants.add(allZero.join(''));
+    if (hasO) variants.add(allZero.join(''));
+
+    // Also try all-0→O swap in optional zone (often needed for Chinese passports)
+    final allO = base.split('');
+    bool hasZero = false;
+    for (int i = 28; i <= 41 && i < allO.length; i++) {
+      if (allO[i] == '0') {
+        allO[i] = 'O';
+        hasZero = true;
+      }
+    }
+    if (hasZero) variants.add(allO.join(''));
 
     return variants.toList();
   }
