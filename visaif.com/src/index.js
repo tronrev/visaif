@@ -321,9 +321,10 @@ export default {
                 <p>&copy; 2026 Visaif. All rights reserved.</p>
                 <div class="social-links">
                     <a href="/privacy">Privacy Policy</a>
+                    <a href="https://t.me/visa_if">Telegram</a>
+                    <a href="#community">Community</a>
                     <a href="#">Twitter</a>
                     <a href="#">Instagram</a>
-                    <a href="#">LinkedIn</a>
                 </div>
             </div>
         </div>

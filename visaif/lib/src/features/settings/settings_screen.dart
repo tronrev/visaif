@@ -45,6 +45,15 @@ class SettingsScreen extends ConsumerWidget {
                   },
                 )),
           const Divider(),
+          _buildSectionHeader(context, 'Join Community'),
+          ListTile(
+            leading: const Icon(Icons.send, color: Color(0xFF26A5E4)),
+            title: const Text('Telegram Group'),
+            subtitle: const Text('@visa_if'),
+            trailing: const Icon(Icons.open_in_new, size: 20),
+            onTap: () => _launchUrl('https://t.me/visa_if'),
+          ),
+          const Divider(),
           _buildSectionHeader(context, 'About Visaif'),
           const ListTile(
             leading: Icon(Icons.info_outline),
@@ -88,6 +97,32 @@ class SettingsScreen extends ConsumerWidget {
     if (await canLaunchUrl(uri)) {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     }
+  }
+
+  void _showWeChatQR(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('WeChat Group'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Scan the QR code to join our WeChat community:'),
+            const SizedBox(height: 20),
+            Image.asset(
+              'assets/wechat_qr.jpg',
+              fit: BoxFit.contain,
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
   }
 }
 
