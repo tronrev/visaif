@@ -28,13 +28,21 @@ class MRZScanner extends StatelessWidget {
             onPlatformViewCreated: (int id) => onPlatformViewCreated(id),
             creationParamsCodec: const StandardMessageCodec(),
           )
-        : defaultTargetPlatform == TargetPlatform.android
-            ? AndroidView(
+        : defaultTargetPlatform == TargetPlatform.macOS
+            ? AppKitView(
                 viewType: 'mrzscanner',
                 onPlatformViewCreated: (int id) => onPlatformViewCreated(id),
                 creationParamsCodec: const StandardMessageCodec(),
               )
-            : Text('$defaultTargetPlatform is not supported by this plugin');
+            : defaultTargetPlatform == TargetPlatform.android
+                ? AndroidView(
+                    viewType: 'mrzscanner',
+                    onPlatformViewCreated: (int id) =>
+                        onPlatformViewCreated(id),
+                    creationParamsCodec: const StandardMessageCodec(),
+                  )
+                : Text(
+                    '$defaultTargetPlatform is not supported by this plugin');
     return withOverlay ? CameraOverlay(child: scanner) : scanner;
   }
 
