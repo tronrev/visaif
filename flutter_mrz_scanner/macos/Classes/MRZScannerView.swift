@@ -119,6 +119,14 @@ public class MRZScannerView: NSView {
             
             let fullText = recognizedStrings.joined(separator: "\n")
             
+            // Debug logging
+            if !recognizedStrings.isEmpty {
+                print("[MRZ Scanner] Recognized strings count: \(recognizedStrings.count)")
+                for (index, str) in recognizedStrings.enumerated() {
+                    print("  [\(index)] \(str)")
+                }
+            }
+            
             // Simple heuristic: if we see two or three lines that look like MRZ, report it.
             // The Dart side handles the strict parsing.
             if fullText.contains("<<") || (recognizedStrings.count >= 2 && recognizedStrings.last?.contains("<") == true) {

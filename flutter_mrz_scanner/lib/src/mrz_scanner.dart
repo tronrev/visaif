@@ -87,12 +87,17 @@ class MRZController {
         onError?.call(call.arguments);
         break;
       case 'onParsed':
+        debugPrint('[MRZ Scanner] Received onParsed: ${call.arguments}');
         if (onParsed != null) {
           final lines = _splitRecognized(call.arguments);
+          debugPrint('[MRZ Scanner] Split lines: $lines');
           if (lines.isNotEmpty) {
             final result = MRZParser.tryParse(lines);
             if (result != null) {
+              debugPrint('[MRZ Scanner] Successfully parsed MRZ!');
               onParsed!(result);
+            } else {
+              debugPrint('[MRZ Scanner] MRZParser.tryParse failed for these lines');
             }
           }
         }
