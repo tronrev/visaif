@@ -790,7 +790,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
     if (isMobileOrMac) {
       final result = await Navigator.push<PassportProfile>(
         context,
-        MaterialPageRoute(builder: (c) => const MrzScanScreen()),
+        MaterialPageRoute(builder: (c) => MrzScanScreen(debug: _autofillDebug)),
       );
       if (result == null) return;
       await _onProfileCreated(result);

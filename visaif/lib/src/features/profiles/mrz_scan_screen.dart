@@ -11,7 +11,8 @@ import 'package:Visaif/src/features/profiles/passport_crop_screen.dart';
 import 'package:Visaif/src/features/profiles/profile.dart';
 
 class MrzScanScreen extends StatefulWidget {
-  const MrzScanScreen({super.key});
+  final bool debug;
+  const MrzScanScreen({super.key, this.debug = false});
 
   @override
   State<MrzScanScreen> createState() => _MrzScanScreenState();
@@ -120,6 +121,14 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
 
           // 1. Split, clean noise chars, filter empty, track source indices
           final rawLines = rawText.split('\n');
+          final log = StringBuffer();
+          if (widget.debug) {
+            log.writeln('=== MRZ Native Parsing Debug ===');
+            log.writeln('Raw OCR lines:');
+            for (var i = 0; i < rawLines.length; i++) {
+              log.writeln('  [$i] "${rawLines[i]}"');
+            }
+          }
 
           // Helper to track where a candidate came from to avoid using the same
           // image line twice.
@@ -137,6 +146,17 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
             line = line.replaceAll(mrzNoiseRegex, '');
 
             if (line.length < 10) continue;
+
+            // mrz_parser is strict about 44 chars. If we have trailing noise
+            // (e.g. 46 chars because of edge-of-page symbols), truncate.
+            if (line.length > 44) {
+              final truncated = line.substring(0, 44);
+              if (widget.debug) {
+                log.writeln(
+                    'Truncated candidate line from ${line.length} to 44: "$truncated"');
+              }
+              line = truncated;
+            }
 
             candidates.add(_MRZCandidate(text: line, sourceIndices: {i}));
 
@@ -285,6 +305,14 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
             return seen.add(key);
           }).toList();
 
+          if (widget.debug) {
+            log.writeln(
+                'Total candidates incl. substitutions (${finalCandidates.length}):');
+            for (int i = 0; i < finalCandidates.length; i++) {
+              log.writeln(
+                  '  [$i] "${finalCandidates[i].text}" (src=${finalCandidates[i].sourceIndices})');
+            }
+          }
           debugPrint(
               '[MRZ-NATIVE] total candidates incl. substitutions (${finalCandidates.length}):');
           for (int i = 0; i < finalCandidates.length; i++) {
@@ -358,6 +386,10 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
           }
 
           if (finalResult == null) {
+            if (widget.debug) {
+              log.writeln('All parse attempts failed.');
+              _showDebugLog(log.toString());
+            }
             debugPrint('[MRZ-NATIVE] All parse attempts failed.');
             _showError(
                 'Could not parse MRZ. Please ensure the MRZ is clear and not cropped.');
@@ -444,6 +476,32 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(msg), duration: const Duration(seconds: 4)),
+    );
+  }
+
+  void _showDebugLog(String text) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.of(context).size.height * 0.75,
+          child: Column(
+            children: [
+              const ListTile(title: Text('MRZ Parsing Debug Log')),
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(12),
+                  child: SelectableText(
+                    text,
+                    style: const TextStyle(fontFamily: 'Courier', fontSize: 12),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
