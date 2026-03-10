@@ -613,10 +613,25 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
 
     // Also try all-O→0 swap in optional zone
     final allZero = base.split('');
+    bool hasO = false;
     for (int i = 28; i <= 41 && i < allZero.length; i++) {
-      if (allZero[i] == 'O') allZero[i] = '0';
+      if (allZero[i] == 'O') {
+        allZero[i] = '0';
+        hasO = true;
+      }
     }
-    variants.add(allZero.join(''));
+    if (hasO) variants.add(allZero.join(''));
+
+    // Also try all-0→O swap in optional zone (often needed for Chinese passports)
+    final allO = base.split('');
+    bool hasZero = false;
+    for (int i = 28; i <= 41 && i < allO.length; i++) {
+      if (allO[i] == '0') {
+        allO[i] = 'O';
+        hasZero = true;
+      }
+    }
+    if (hasZero) variants.add(allO.join(''));
 
     return variants.toList();
   }
