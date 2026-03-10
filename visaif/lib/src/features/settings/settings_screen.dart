@@ -53,6 +53,13 @@ class SettingsScreen extends ConsumerWidget {
             trailing: const Icon(Icons.open_in_new, size: 20),
             onTap: () => _launchUrl('https://t.me/visa_if'),
           ),
+          ListTile(
+            leading: const Icon(Icons.wechat, color: Color(0xFF07C160)),
+            title: const Text('WeChat Group'),
+            subtitle: const Text('Scan QR code to join'),
+            trailing: const Icon(Icons.qr_code, size: 20),
+            onTap: () => _showWeChatQR(context),
+          ),
           const Divider(),
           _buildSectionHeader(context, 'About Visaif'),
           const ListTile(

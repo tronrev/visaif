@@ -38,6 +38,7 @@ flutter:
   assets:
     - assets/logo.png
     - assets/logos/
+    - assets/wechat_qr.jpg
 
 flutter_launcher_icons:
   android: "launcher_icon"
