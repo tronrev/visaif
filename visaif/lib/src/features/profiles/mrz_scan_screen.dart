@@ -119,23 +119,31 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
           }
 
           // 1. Split, clean noise chars, filter empty, track source indices
-          final mrzNoiseRegex = RegExp(r'[^A-Z0-9<]');
-          final rawLines = rawText.split('\n').map((l) {
-            return l
-                .trim()
-                .replaceAll(' ', '')
-                .toUpperCase()
-                .replaceAll(mrzNoiseRegex, '');
-          }).toList();
+          final rawLines = rawText.split('\n');
 
           // Helper to track where a candidate came from to avoid using the same
           // image line twice.
           final candidates = <_MRZCandidate>[];
 
           for (int i = 0; i < rawLines.length; i++) {
-            final line = rawLines[i];
+            var line = rawLines[i].trim().replaceAll(' ', '').toUpperCase();
             if (line.isEmpty) continue;
+
+            // Pre-process symbols often confused with '<'
+            line = line.replaceAll(RegExp(r'[()\[\]{}|\\/!~#%&]'), '<');
+
+            // Clean noise characters
+            final mrzNoiseRegex = RegExp(r'[^A-Z0-9<]');
+            line = line.replaceAll(mrzNoiseRegex, '');
+
+            if (line.length < 10) continue;
+
             candidates.add(_MRZCandidate(text: line, sourceIndices: {i}));
+
+            // If line is 43 chars, try padding with < (common OCR miss at end)
+            if (line.length == 43) {
+              candidates.add(_MRZCandidate(text: '$line<', sourceIndices: {i}));
+            }
           }
 
           // 2. Try merging adjacent short lines to reconstruct a full MRZ line
@@ -145,17 +153,24 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
             final c1 = candidates[i];
             final c2 = candidates[i + 1];
             final mergedStr = c1.text + c2.text;
-            if (mergedStr.length >= 25) {
+
+            if (mergedStr.length >= 25 && mergedStr.length <= 44) {
               candidates.add(_MRZCandidate(
                 text: mergedStr,
                 sourceIndices: {...c1.sourceIndices, ...c2.sourceIndices},
               ));
+              if (mergedStr.length == 43) {
+                candidates.add(_MRZCandidate(
+                  text: '$mergedStr<',
+                  sourceIndices: {...c1.sourceIndices, ...c2.sourceIndices},
+                ));
+              }
             }
 
             if (i < initialCount - 2) {
               final c3 = candidates[i + 2];
               final mergedStr3 = c1.text + c2.text + c3.text;
-              if (mergedStr3.length >= 25) {
+              if (mergedStr3.length >= 25 && mergedStr3.length <= 44) {
                 candidates.add(_MRZCandidate(
                   text: mergedStr3,
                   sourceIndices: {
@@ -164,6 +179,16 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
                     ...c3.sourceIndices
                   },
                 ));
+                if (mergedStr3.length == 43) {
+                  candidates.add(_MRZCandidate(
+                    text: '$mergedStr3<',
+                    sourceIndices: {
+                      ...c1.sourceIndices,
+                      ...c2.sourceIndices,
+                      ...c3.sourceIndices
+                    },
+                  ));
+                }
               }
             }
           }
@@ -173,21 +198,49 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
 
           String fixNameLine(String line) {
             if (line.length < 5) return line;
-            // Only fix if it actually looks like a name line (contains <<)
-            if (!line.contains('<<')) return line;
 
-            // Fix doc type prefix common confusions
+            // Support identifying name lines even if separators were misread
+            // (already handled above by symbol mapping, but let's be safe)
+            bool isProbablyNameLine = line.contains('<<') ||
+                line.startsWith('P') ||
+                line.startsWith('V') ||
+                line.startsWith('A');
+
+            if (!isProbablyNameLine) return line;
+
             var prefix = line.substring(0, 5);
+            // Fix doc type prefix common confusions
             if (prefix.startsWith('E')) {
               prefix = 'P' + prefix.substring(1);
+            } else if (prefix.startsWith('8')) {
+              prefix = 'B' + prefix.substring(1);
+            } else if (prefix.startsWith('0')) {
+              prefix = 'O' + prefix.substring(1);
             }
 
-            // Positions 1-4: confused O/0
-            final pos1 = prefix[1] == 'O' ? '<' : prefix[1];
-            prefix = prefix[0] + pos1 + prefix.substring(2);
+            // Positions 1-4: confused O/0 -> < (Doc type / filler)
+            var pList = prefix.split('');
+            for (int i = 1; i < 5; i++) {
+              if (pList[i] == '0' || pList[i] == 'O') {
+                pList[i] = '<';
+              }
+            }
+            prefix = pList.join('');
 
-            // Everything after position 4 is name: 0-9 → letters
-            final namePart = line.substring(5).split('').map((c) {
+            // Everything after position 4 is name: 0-9 → letters, but trailing digits → <
+            final namePartChars = line.substring(5).split('');
+            final lastNonBracket =
+                namePartChars.lastIndexWhere((c) => c != '<');
+
+            final fixedNamePart = namePartChars.asMap().entries.map((entry) {
+              final idx = entry.key;
+              final c = entry.value;
+
+              // Trailing characters misread as numbers/letters
+              if (idx > lastNonBracket && (c == '0' || c == 'O' || c == 'Q')) {
+                return '<';
+              }
+
               switch (c) {
                 case '0':
                   return 'O';
@@ -201,20 +254,18 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
                   return c;
               }
             }).join('');
-            return prefix + namePart;
+
+            return prefix + fixedNamePart;
           }
 
           for (final cand in candidates) {
             final text = cand.text;
             if (text.length >= 30) {
-              // Name line candidates
-              if ('PVACI'.contains(text[0])) {
-                final fixed = fixNameLine(text);
-                if (fixed != text) {
-                  debugPrint(
-                      '[MRZ-NATIVE] 🔧 Name-line fix: "$text" → "$fixed"');
-                  expandedCandidates.add(cand.copyWith(text: fixed));
-                }
+              // Name line candidate corrections
+              final fixed = fixNameLine(text);
+              if (fixed != text) {
+                debugPrint('[MRZ-NATIVE] 🔧 Name-line fix: "$text" → "$fixed"');
+                expandedCandidates.add(cand.copyWith(text: fixed));
               }
 
               // Data line variants
@@ -251,9 +302,9 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
             if (!alphaRegex.hasMatch(r.nationalityCountryCode)) return false;
 
             // Prevent obvious data lines misidentified as names
-            if (RegExp(r'\d').hasMatch(r.surnames) && r.surnames.length < 5) {
-              return false;
-            }
+            // (Real names are rarely all digits, but a data line is)
+            if (RegExp(r'\d{5,}').hasMatch(r.surnames)) return false;
+
             return true;
           }
 
@@ -267,7 +318,6 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
               final candA = finalCandidates[a];
               final candB = finalCandidates[b];
 
-              // CRITICAL: Prevent using the same line in the image for multiple parts
               if (overlap(candA.sourceIndices, candB.sourceIndices)) continue;
 
               final r = MRZParser.tryParse([candA.text, candB.text]);
