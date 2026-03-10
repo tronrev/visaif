@@ -64,7 +64,7 @@ public class MRZScannerView: NSView {
         self.layer?.backgroundColor = NSColor.black.cgColor
         
         videoPreviewLayer.session = captureSession
-        videoPreviewLayer.videoGravity = .resizeAspectFill
+        videoPreviewLayer.videoGravity = .resizeAspect
         self.layer?.addSublayer(videoPreviewLayer)
     }
     
@@ -137,6 +137,10 @@ public class MRZScannerView: NSView {
         }
         
         request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = false
+        request.recognitionLanguages = ["en-US"]
+        // Focus on the bottom half where MRZ is usually located
+        request.regionOfInterest = CGRect(x: 0, y: 0, width: 1, height: 0.5)
         
         let requestHandler = VNImageRequestHandler(cvPixelBuffer: imageBuffer, options: [:])
         try? requestHandler.perform([request])
