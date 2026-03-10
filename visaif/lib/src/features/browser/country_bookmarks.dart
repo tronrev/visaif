@@ -7,9 +7,9 @@ class BookmarkSite {
 class CountryBookmarks {
   static const Map<String, List<BookmarkSite>> data = {
     'Thailand': [
+      BookmarkSite('TDAC (Arrival Card)', 'https://tdac.immigration.go.th/'),
       BookmarkSite('TM30 (Residence Notification)',
           'https://tm30.immigration.go.th/tm30/'),
-      BookmarkSite('TDAC (Arrival Card)', 'https://tdac.immigration.go.th/'),
       BookmarkSite('DTV e-Visa', 'https://www.thaievisa.go.th/'),
       BookmarkSite('Thailand Privilege (Elite Visa)',
           'https://www.thailandprivilege.co.th/'),

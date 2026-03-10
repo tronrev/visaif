@@ -2,6 +2,19 @@ export default {
     async fetch(request, env, ctx) {
         const url = new URL(request.url);
 
+        // Serve WeChat QR
+        if (url.pathname === '/assets/wechat_qr.jpg') {
+            const object = await env.BUCKET.get('wechat_qr.jpg');
+            if (object === null) {
+                return new Response('Object Not Found', { status: 404 });
+            }
+            const headers = new Headers();
+            object.writeHttpMetadata(headers);
+            headers.set('etag', object.httpEtag);
+            headers.set('content-type', 'image/jpeg');
+            return new Response(object.body, { headers });
+        }
+
         // Serve macOS download
         if (url.pathname === '/download/macos') {
             const object = await env.BUCKET.get('visaif.zip');
@@ -322,6 +335,7 @@ export default {
                 <div class="social-links">
                     <a href="/privacy">Privacy Policy</a>
                     <a href="https://t.me/visa_if">Telegram</a>
+                    <a href="javascript:void(0)" onclick="document.getElementById('wechat-modal').style.display='flex'">WeChat Group</a>
                     <a href="#community">Community</a>
                     <a href="#">Twitter</a>
                     <a href="#">Instagram</a>
@@ -329,6 +343,15 @@ export default {
             </div>
         </div>
     </footer>
+
+    <!-- WeChat QR Modal -->
+    <div id="wechat-modal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.8); z-index:1000; justify-content:center; align-items:center; cursor:pointer;" onclick="this.style.display='none'">
+        <div style="background:white; padding:20px; border-radius:12px; text-align:center; max-width:90%; position:relative;" onclick="event.stopPropagation()">
+            <h3 style="margin-top:0; color:#333;">Scan to join WeChat Group</h3>
+            <img src="/assets/wechat_qr.jpg" style="max-width:100%; height:auto;" />
+            <p style="margin-bottom:0; color:#666; font-size:14px; margin-top:10px;">If QR code expired, please contact us on Telegram.</p>
+        </div>
+    </div>
 
     <script src="/script.js"></script>
 </body>
