@@ -157,8 +157,9 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
             var line = rawLines[i].trim().replaceAll(' ', '').toUpperCase();
             if (line.isEmpty) continue;
 
-            // Pre-process symbols often confused with '<'
-            line = line.replaceAll(RegExp(r'[()\[\]{}|\\/!~#%&]'), '<');
+            // Pre-process symbols often confused with '<' or that separate MRZ blocks
+            line =
+                line.replaceAll(RegExp(r'[()\[\]{}|\\/!~#%&«»““”‘’"„*]'), '<');
 
             // Clean noise characters
             final mrzNoiseRegex = RegExp(r'[^A-Z0-9<]');
@@ -166,23 +167,15 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
 
             if (line.length < 10) continue;
 
-            // mrz_parser is strict about 44 chars. If we have trailing noise
-            // (e.g. 46 chars because of edge-of-page symbols), truncate.
+            // mrz_parser is strict about 44 chars (TD3) or 30 (TD1).
+            // Album OCR often misses trailing brackets or picks up edge noise.
             if (line.length > 44) {
-              final truncated = line.substring(0, 44);
-              if (widget.debug) {
-                log.writeln(
-                    'Truncated candidate line from ${line.length} to 44: "$truncated"');
-              }
-              line = truncated;
+              line = line.substring(0, 44);
+            } else if (line.length >= 30 && line.length < 44) {
+              // Pad to 44 (standard passport line length)
+              line = line.padRight(44, '<');
             }
-
             candidates.add(_MRZCandidate(text: line, sourceIndices: {i}));
-
-            // If line is 43 chars, try padding with < (common OCR miss at end)
-            if (line.length == 43) {
-              candidates.add(_MRZCandidate(text: '$line<', sourceIndices: {i}));
-            }
           }
 
           // 2. Try merging adjacent short lines to reconstruct a full MRZ line
@@ -339,26 +332,35 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
                 '[MRZ-NATIVE]   [$i] "${finalCandidates[i].text}" (src=${finalCandidates[i].sourceIndices})');
           }
 
-          // 4. Exhaustive search across candidates with validation
-          MRZResult? finalResult;
-
-          bool isValid(MRZResult r) {
-            // Validation: Country codes must NOT contain digits
-            final alphaRegex = RegExp(r'^[A-Z<]+$');
-            if (!alphaRegex.hasMatch(r.countryCode)) return false;
-            if (!alphaRegex.hasMatch(r.nationalityCountryCode)) return false;
-
-            // Prevent obvious data lines misidentified as names
-            // (Real names are rarely all digits, but a data line is)
-            if (RegExp(r'\d{5,}').hasMatch(r.surnames)) return false;
-
-            return true;
-          }
+          // 4. Exhaustive search across candidates with scoring
+          final List<_MRZParseResult> successfulParses = [];
 
           bool overlap(Iterable<int> a, Iterable<int> b) =>
               a.any((e) => b.contains(e));
 
-          outer:
+          double calculateScore(MRZResult r, String l1, String l2) {
+            double score = 0;
+            // 1. Density: real MRZ is sparse (lots of <<)
+            final bracketCount =
+                '<<<<'.allMatches(l1).length + '<<<<'.allMatches(l2).length;
+            score += bracketCount * 5;
+
+            // 2. Prefixes
+            if (l1.startsWith('P<')) score += 50;
+            if (l1.startsWith('P')) score += 10;
+
+            // 3. Negative signals: given name should not be empty
+            if (r.givenNames.isEmpty) score -= 30;
+
+            // 4. Structural signal: Line 1 should have <<
+            if (!l1.contains('<<')) score -= 100;
+
+            // 5. Digit signal: surnames should not be numeric
+            if (RegExp(r'\d{3,}').hasMatch(r.surnames)) score -= 200;
+
+            return score;
+          }
+
           for (int a = 0; a < finalCandidates.length; a++) {
             for (int b = 0; b < finalCandidates.length; b++) {
               if (a == b) continue;
@@ -368,16 +370,16 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
               if (overlap(candA.sourceIndices, candB.sourceIndices)) continue;
 
               final r = MRZParser.tryParse([candA.text, candB.text]);
-              if (r != null && isValid(r)) {
-                debugPrint('[MRZ-NATIVE] ✅ Parsed with candidates [$a, $b]');
-                finalResult = r;
-                break outer;
+              if (r != null) {
+                successfulParses.add(_MRZParseResult(
+                  result: r,
+                  score: calculateScore(r, candA.text, candB.text),
+                ));
               }
             }
           }
 
-          if (finalResult == null) {
-            outer3:
+          if (successfulParses.isEmpty) {
             for (int a = 0; a < finalCandidates.length; a++) {
               for (int b = 0; b < finalCandidates.length; b++) {
                 for (int c = 0; c < finalCandidates.length; c++) {
@@ -388,23 +390,24 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
 
                   if (overlap(candA.sourceIndices, candB.sourceIndices) ||
                       overlap(candB.sourceIndices, candC.sourceIndices) ||
-                      overlap(candA.sourceIndices, candC.sourceIndices))
+                      overlap(candA.sourceIndices, candC.sourceIndices)) {
                     continue;
+                  }
 
                   final r =
                       MRZParser.tryParse([candA.text, candB.text, candC.text]);
-                  if (r != null && isValid(r)) {
-                    debugPrint(
-                        '[MRZ-NATIVE] ✅ Parsed with candidates [$a, $b, $c]');
-                    finalResult = r;
-                    break outer3;
+                  if (r != null) {
+                    successfulParses.add(_MRZParseResult(
+                      result: r,
+                      score: calculateScore(r, candA.text, candC.text),
+                    ));
                   }
                 }
               }
             }
           }
 
-          if (finalResult == null) {
+          if (successfulParses.isEmpty) {
             if (widget.debug) {
               log.writeln('All parse attempts failed.');
               _showDebugLog(log.toString());
@@ -414,7 +417,31 @@ class _MrzScanScreenState extends State<MrzScanScreen> {
                 'Could not parse MRZ. Please ensure the MRZ is clear and not cropped.');
             return;
           }
-          _onParsed(finalResult);
+
+          successfulParses.sort((a, b) => b.score.compareTo(a.score));
+          final best = successfulParses.first;
+
+          if (widget.debug) {
+            log.writeln('Sorted results by confidence:');
+            for (var i = 0; i < successfulParses.length; i++) {
+              final sr = successfulParses[i];
+              log.writeln(
+                  '  [$i] Score: ${sr.score} | Names: ${sr.result.surnames} ${sr.result.givenNames}');
+            }
+          }
+
+          if (best.score < -50) {
+            if (widget.debug) {
+              log.writeln(
+                  'Best candidate rejected due to low score (${best.score}).');
+              _showDebugLog(log.toString());
+            }
+            _showError(
+                'Could not parse MRZ accurately. Please ensure the MRZ is clear.');
+            return;
+          }
+
+          _onParsed(best.result);
           return;
         }
 
@@ -661,4 +688,14 @@ class _MRZCandidate {
       sourceIndices: sourceIndices ?? this.sourceIndices,
     );
   }
+}
+
+class _MRZParseResult {
+  final MRZResult result;
+  final double score;
+
+  const _MRZParseResult({
+    required this.result,
+    required this.score,
+  });
 }
