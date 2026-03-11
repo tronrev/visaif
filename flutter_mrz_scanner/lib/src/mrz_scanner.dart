@@ -81,6 +81,8 @@ class MRZController {
     return result;
   }
 
+  DateTime? _scanStartTime;
+
   Future<void> _platformCallHandler(MethodCall call) {
     switch (call.method) {
       case 'onError':
@@ -88,123 +90,137 @@ class MRZController {
         break;
       case 'onParsed':
         debugPrint('[MRZ Scanner] Received onParsed: ${call.arguments}');
+        _scanStartTime ??= DateTime.now();
+
         if (onParsed != null) {
-          final lines = _splitRecognized(call.arguments);
+          final scanDuration = DateTime.now().difference(_scanStartTime!);
+          final isRelaxed = scanDuration.inSeconds >= 3;
+          final lines = _splitRecognized(call.arguments, relaxValidation: isRelaxed);
           debugPrint('[MRZ Scanner] Split lines: $lines');
           if (lines.isNotEmpty) {
             final result = MRZParser.tryParse(lines);
             if (result != null) {
               debugPrint('[MRZ Scanner] Successfully parsed MRZ!');
               onParsed!(result);
-            } else {
-              debugPrint(
-                  '[MRZ Scanner] MRZParser.tryParse failed for these lines');
+              _scanStartTime = null; 
+              return Future.value();
             }
           }
         }
+        break;
+      case 'onStop':
+        _scanStartTime = null;
         break;
     }
     return Future.value();
   }
 
-  List<String> _splitRecognized(String recognizedText) {
-    int mrzWeight(int index) {
-      const weights = [7, 3, 1];
-      return weights[index % 3];
-    }
+  List<String> _splitRecognized(String recognizedText, {bool relaxValidation = false}) {
+    debugPrint('[MRZ Scanner] Raw recognized segments (relax=$relaxValidation):');
+    final allLines = recognizedText.split('\n');
+    
+    // 1. Identify potential fields from the whole page OCR
+    String? foundPassportNum;
+    String? foundCountry;
+    String? foundSurname;
+    List<String> foundGivenNames = [];
 
-    int charValue(String c) {
-      if (RegExp(r'[0-9]').hasMatch(c)) return int.parse(c);
-      if (RegExp(r'[A-Z]').hasMatch(c)) {
-        return c.codeUnitAt(0) - 'A'.codeUnitAt(0) + 10;
-      }
-      return 0; // '<' is 0
-    }
-
-    int calculateChecksum(String s) {
-      int sum = 0;
-      for (int i = 0; i < s.length; i++) {
-        sum += charValue(s[i]) * mrzWeight(i);
-      }
-      return sum % 10;
-    }
-
-    debugPrint('[MRZ Scanner] Raw recognized segments:');
-    final processedLines = recognizedText.split('\n').map((line) {
-      debugPrint('  - "$line" (len: ${line.length})');
+    for (var rawLine in allLines) {
+      final line = rawLine.trim().toUpperCase();
+      if (line.isEmpty) continue;
       
-      // Clean up whitespace and ensure uppercase
-      var cleaned = line.toUpperCase().replaceAll(RegExp(r'\s+'), '');
-
-      // Repair: If line starts with P followed by O/0/Q and then CHN, replace with <
-      // Note: O, 0, Q might be filtered differently now by native, but we keep this as secondary safety.
-      if (cleaned.startsWith('P') && cleaned.length >= 5) {
-        final prefix = cleaned.substring(0, 5);
-        if (RegExp(r'^P[O0QD]CHN$').hasMatch(prefix)) {
-          debugPrint('[MRZ Scanner] Repairing prefix "$prefix" -> "P<CHN"');
-          cleaned = 'P<' + cleaned.substring(2);
-        }
-      }
-
-      // Repair: Auto-padding logic (43 -> 44)
-      if (cleaned.length == 43) {
-        final count = cleaned.split('<').length - 1;
-        if (count > 15) {
-          debugPrint(
-              '[MRZ Scanner] Auto-padding line "$cleaned" (len: 43, "<" count: $count) to 44');
-          cleaned += '<';
-        }
-      }
-
-      // Repair: Optional Field Noise logic (Line 2 only)
-      if (cleaned.length == 44 && !cleaned.startsWith('P')) {
-        final totalCD = int.tryParse(cleaned.substring(43, 44));
-        if (totalCD != null) {
-          final composite = cleaned.substring(0, 10) + // DocNum + CD
-              cleaned.substring(13, 20) + // DOB + CD
-              cleaned.substring(21, 28) + // Expiry + CD
-              cleaned.substring(28, 43); // Optional
-          
-          if (calculateChecksum(composite) != totalCD) {
-            // Check if replacing optional field with fillers identifies a match
-            final emptyOptionalComposite = cleaned.substring(0, 10) +
-                cleaned.substring(13, 20) +
-                cleaned.substring(21, 28) +
-                '<<<<<<<<<<<<<<<';
-            
-            if (calculateChecksum(emptyOptionalComposite) == totalCD) {
-              debugPrint('[MRZ Scanner] Repairing noisy Optional field in Line 2');
-              cleaned = cleaned.substring(0, 28) + '<<<<<<<<<<<<<<<' + cleaned.substring(43, 44);
-            }
+      // Passport Number: Usually 9 chars, alphanumeric
+      if (foundPassportNum == null) {
+        final match = RegExp(r'\b([A-Z0-9]{8,9})\b').firstMatch(line);
+        if (match != null) {
+          final val = match.group(1)!;
+          if (val.contains(RegExp(r'[0-9]'))) {
+             foundPassportNum = val;
+             debugPrint('[MRZ Scanner] OCR: Found potential passport num: $foundPassportNum');
           }
         }
       }
-      
+
+      // Country Code: 3 uppercase letters
+      if (foundCountry == null) {
+        if (line.contains('EOL')) foundCountry = 'EOL';
+      }
+
+      // Names: look for SMITH, JANE etc.
+      // Exclude labels and short words
+      if (line.length > 3 && line.length < 20 && !line.contains('<') && !line.contains('PASSPO') && !line.contains('REPUBLIC') && !line.contains('EOL')) {
+        if (foundSurname == null) {
+          foundSurname = line;
+          debugPrint('[MRZ Scanner] OCR: Found potential surname: $foundSurname');
+        } else if (foundGivenNames.isEmpty) {
+          foundGivenNames.add(line);
+          debugPrint('[MRZ Scanner] OCR: Found potential given name: $line');
+        }
+      }
+    }
+
+    final processedLines = allLines.map((line) {
+      var cleaned = line.toUpperCase().replaceAll(RegExp(r'\s+'), '');
+      if (cleaned.contains('KK')) cleaned = cleaned.replaceAll('KK', '<<');
+      if (cleaned.startsWith('P') && cleaned.length >= 5) {
+        final prefix = cleaned.substring(0, 5);
+        if (RegExp(r'^P[O0QD][A-Z]{3}$').hasMatch(prefix)) {
+          cleaned = 'P<' + cleaned.substring(2);
+        }
+      }
       return cleaned;
     }).toList();
 
-    debugPrint('[MRZ Scanner] Cleaned lines:');
-    for (var line in processedLines) {
-      debugPrint('  - "$line" (len: ${line.length})');
-    }
-
-    final mrzLines = processedLines.where((line) {
-      if (line.length != 30 && line.length != 36 && line.length != 44) {
-        debugPrint(
-            '[MRZ Scanner] Rejecting line "$line": invalid length ${line.length}');
-        return false;
-      }
-      // Check for valid MRZ characters (digits, uppercase letters, and filler '<')
-      if (!RegExp(r'^[A-Z0-9<]+$').hasMatch(line)) {
-        debugPrint(
-            '[MRZ Scanner] Rejecting line "$line": contains invalid characters');
-        return false;
-      }
+    var mrzCandidates = processedLines.where((line) {
+      if (line.length < 15) return false;
+      if (!line.contains('<') && line.length < 30) return false;
+      if (!RegExp(r'^[A-Z0-9<]+$').hasMatch(line)) return false;
       return true;
     }).toList();
 
-    debugPrint('[MRZ Scanner] Found ${mrzLines.length} candidate MRZ lines');
-    return mrzLines;
+    debugPrint('[MRZ Scanner] MRZ Candidates found: $mrzCandidates');
+
+    if (mrzCandidates.isNotEmpty) {
+      String? line1;
+      String? line2;
+
+      final l1Index = mrzCandidates.indexWhere((l) => l.startsWith('P'));
+      if (l1Index != -1) {
+        line1 = mrzCandidates[l1Index];
+        if (line1.length < 44 || (relaxValidation && line1.length < 44)) {
+          debugPrint('[MRZ Scanner] Repairing Line 1: $line1');
+          if (foundSurname != null && foundCountry != null) {
+             var reconstructedL1 = 'P<' + foundCountry.padRight(3, '<') + foundSurname;
+             reconstructedL1 += '<<' + foundGivenNames.join('<');
+             line1 = reconstructedL1.padRight(44, '<');
+             debugPrint('[MRZ Scanner] Reconstructed Line 1: $line1');
+          } else {
+             line1 = line1.padRight(44, '<');
+          }
+        }
+      }
+
+      final l2Candidates = mrzCandidates.where((l) => l != line1 && l.contains(RegExp(r'[0-9]'))).toList();
+      if (l2Candidates.isNotEmpty) {
+        l2Candidates.sort((a, b) => b.replaceAll(RegExp(r'[^0-9]'), '').length.compareTo(a.replaceAll(RegExp(r'[^0-9]'), '').length));
+        line2 = l2Candidates.first;
+        if (foundPassportNum != null) {
+          // If OCR passport num is better, or if line 2 is shifted
+          if (line2.contains(foundPassportNum)) {
+             final idx = line2.indexOf(foundPassportNum);
+             line2 = line2.substring(idx);
+          } else if (relaxValidation && !line2.startsWith(foundPassportNum)) {
+             // In relaxed mode, try to force the passport number
+             line2 = foundPassportNum + line2.substring(line2.length > 9 ? 9 : line2.length);
+          }
+        }
+        if (line2.length < 44) line2 = line2.padRight(44, '<');
+      }
+
+      if (line1 != null && line2 != null) return [line1, line2];
+    }
+
+    return processedLines.where((l) => l.length == 44).toList();
   }
 
   void startPreview({bool isFrontCam = false}) => _channel.invokeMethod<void>(

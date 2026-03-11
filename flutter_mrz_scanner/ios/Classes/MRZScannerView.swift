@@ -343,48 +343,19 @@ extension MRZScannerView: AVCaptureVideoDataOutputSampleBufferDelegate {
         
         self.isProcessing = true
         let documentImage = self.documentImage(from: cgImage)
-        let imageRequestHandler = VNImageRequestHandler(cgImage: documentImage, options: [:])
         
-        let detectTextRectangles = VNDetectTextRectanglesRequest { [unowned self] request, error in
-            defer {
-                // If we don't reach the ML Kit process block, we must reset the flag here
-            }
+        self.mrz(from: documentImage) { mrzResult in
+            defer { self.isProcessing = false }
+            if var mrzResult = mrzResult {
+                // Strict character filtering (preserve newlines for splitting)
+                let allowList = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<\n "
+                mrzResult = String(mrzResult.uppercased().filter { allowList.contains($0) })
 
-            guard error == nil, let results = request.results as? [VNTextObservation], !results.isEmpty else {
-                self.isProcessing = false
-                return
-            }
-            
-            let imageWidth = CGFloat(documentImage.width)
-            let imageHeight = CGFloat(documentImage.height)
-            let transform = CGAffineTransform.identity.scaledBy(x: imageWidth, y: -imageHeight).translatedBy(x: 0, y: -1)
-            let mrzTextRectangles = results.map({ $0.boundingBox.applying(transform) }).filter({ $0.width > (imageWidth * 0.6) })
-            let mrzRegionRect = mrzTextRectangles.reduce(into: CGRect.null, { $0 = $0.union($1) })
-            
-            guard mrzRegionRect != .null, mrzRegionRect.height <= (imageHeight * 0.4) else {
-                self.isProcessing = false
-                return
-            }
-            
-            if let mrzTextImage = documentImage.cropping(to: mrzRegionRect) {
-                self.mrz(from: mrzTextImage) { mrzResult in
-                    defer { self.isProcessing = false }
-                    if var mrzResult = mrzResult {
-                        // Strict character filtering (preserve newlines for splitting)
-                        let allowList = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<\n"
-                        mrzResult = String(mrzResult.uppercased().filter { allowList.contains($0) })
-
-                        DispatchQueue.main.async {
-                            self.delegate?.onParse(mrzResult)
-                        }
-                    }
+                DispatchQueue.main.async {
+                    self.delegate?.onParse(mrzResult)
                 }
-            } else {
-                self.isProcessing = false
             }
         }
-        
-        try? imageRequestHandler.perform([detectTextRectangles])
     }
 }
 
