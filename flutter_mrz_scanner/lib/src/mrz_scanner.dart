@@ -132,9 +132,12 @@ class MRZController {
     debugPrint('[MRZ Scanner] Raw recognized segments:');
     final processedLines = recognizedText.split('\n').map((line) {
       debugPrint('  - "$line" (len: ${line.length})');
-      var cleaned = line.toUpperCase().replaceAll(' ', '');
+      
+      // Clean up whitespace and ensure uppercase
+      var cleaned = line.toUpperCase().replaceAll(RegExp(r'\s+'), '');
 
       // Repair: If line starts with P followed by O/0/Q and then CHN, replace with <
+      // Note: O, 0, Q might be filtered differently now by native, but we keep this as secondary safety.
       if (cleaned.startsWith('P') && cleaned.length >= 5) {
         final prefix = cleaned.substring(0, 5);
         if (RegExp(r'^P[O0QD]CHN$').hasMatch(prefix)) {
@@ -154,7 +157,6 @@ class MRZController {
       }
 
       // Repair: Optional Field Noise logic (Line 2 only)
-      // Check if it looks like a typical TD3 Line 2: DocumentNo(9) + CD(1) + Nationality(3) + DOB(6) + CD(1) + Sex(1) + Expiry(6) + CD(1) + Optional(15) + TotalCD(1) = 44
       if (cleaned.length == 44 && !cleaned.startsWith('P')) {
         final totalCD = int.tryParse(cleaned.substring(43, 44));
         if (totalCD != null) {

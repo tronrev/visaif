@@ -24,6 +24,7 @@ public class MRZScannerView: UIView {
     private var photoData: Data?
     fileprivate var shouldCrop: Bool = false
     fileprivate var isFrontCam: Bool = false
+    private var isProcessing = false
 
     fileprivate var interfaceOrientation: UIInterfaceOrientation {
         return UIApplication.shared.statusBarOrientation
@@ -334,40 +335,52 @@ public class MRZScannerView: UIView {
 // MARK: - AVCaptureVideoDataOutputSampleBufferDelegate
 extension MRZScannerView: AVCaptureVideoDataOutputSampleBufferDelegate {
     public func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        if self.isProcessing { return }
+        
         guard let cgImage = CMSampleBufferGetImageBuffer(sampleBuffer)?.cgImage else {
             return
         }
         
+        self.isProcessing = true
         let documentImage = self.documentImage(from: cgImage)
         let imageRequestHandler = VNImageRequestHandler(cgImage: documentImage, options: [:])
         
         let detectTextRectangles = VNDetectTextRectanglesRequest { [unowned self] request, error in
-            guard error == nil else {
-                return
+            defer {
+                // If we don't reach the ML Kit process block, we must reset the flag here
             }
-            
-            guard let results = request.results as? [VNTextObservation] else {
+
+            guard error == nil, let results = request.results as? [VNTextObservation], !results.isEmpty else {
+                self.isProcessing = false
                 return
             }
             
             let imageWidth = CGFloat(documentImage.width)
             let imageHeight = CGFloat(documentImage.height)
             let transform = CGAffineTransform.identity.scaledBy(x: imageWidth, y: -imageHeight).translatedBy(x: 0, y: -1)
-            let mrzTextRectangles = results.map({ $0.boundingBox.applying(transform) }).filter({ $0.width > (imageWidth * 0.8) })
+            let mrzTextRectangles = results.map({ $0.boundingBox.applying(transform) }).filter({ $0.width > (imageWidth * 0.6) })
             let mrzRegionRect = mrzTextRectangles.reduce(into: CGRect.null, { $0 = $0.union($1) })
             
-            guard mrzRegionRect.height <= (imageHeight * 0.4) else { // Avoid processing the full image (can occur if there is a long text in the header)
+            guard mrzRegionRect != .null, mrzRegionRect.height <= (imageHeight * 0.4) else {
+                self.isProcessing = false
                 return
             }
             
             if let mrzTextImage = documentImage.cropping(to: mrzRegionRect) {
                 self.mrz(from: mrzTextImage) { mrzResult in
-                    if let mrzResult = mrzResult {
+                    defer { self.isProcessing = false }
+                    if var mrzResult = mrzResult {
+                        // Strict character filtering (preserve newlines for splitting)
+                        let allowList = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<\n"
+                        mrzResult = String(mrzResult.uppercased().filter { allowList.contains($0) })
+
                         DispatchQueue.main.async {
                             self.delegate?.onParse(mrzResult)
                         }
                     }
                 }
+            } else {
+                self.isProcessing = false
             }
         }
         
