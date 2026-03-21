@@ -1,6 +1,7 @@
 enum SupportedSite {
   tm30,
   tdac,
+  evus,
   genericVisa,
   unknown,
 }
@@ -10,6 +11,7 @@ class PageDetector {
     final host = uri.host.toLowerCase();
     final path = uri.path.toLowerCase();
 
+    if (host.contains('evus.gov')) return SupportedSite.evus;
     if (host.contains('tm30.immigration.go.th') && path.contains('/tm30/')) {
       return SupportedSite.tm30;
     }

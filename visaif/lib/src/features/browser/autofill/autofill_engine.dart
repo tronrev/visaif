@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:Visaif/src/features/browser/autofill/autofill_models.dart';
+import 'package:Visaif/src/features/browser/autofill/mappings/evus_mapping.dart';
 import 'package:Visaif/src/features/browser/autofill/mappings/tdac_mapping.dart';
 import 'package:Visaif/src/features/browser/autofill/mappings/tm30_mapping.dart';
 import 'package:Visaif/src/features/browser/autofill/page_detector.dart';
@@ -20,10 +21,112 @@ class AutofillEngine {
         return _fillTm30(controller, profile, debug: debug);
       case SupportedSite.tdac:
         return _fillTdac(controller, profile, debug: debug);
+      case SupportedSite.evus:
+        return _fillEvus(controller, profile, debug: debug);
       case SupportedSite.genericVisa:
       case SupportedSite.unknown:
         return FillRunResult(siteId: site.name, results: []);
     }
+  }
+
+  Future<FillRunResult> _fillEvus(
+    InAppWebViewController controller,
+    PassportProfile profile, {
+    bool debug = false,
+  }) async {
+    final values = EvusFieldMapping.values(profile);
+    const selectors = EvusFieldMapping.selectors;
+
+    final payload = jsonEncode({
+      'values': values,
+      'selectors': selectors,
+      'debug': debug,
+    });
+
+    final js = '''
+      (async () => {
+        const input = $payload;
+        const out = [];
+        const norm = (s) => (s || '').toString().replace(/\\s+/g, ' ').trim().toLowerCase();
+        const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+        const pause = async (a=140,b=360) => await sleep(Math.floor(a + Math.random() * (b-a+1)));
+
+        const isVisible = (el) => {
+          if (!el) return false;
+          const st = window.getComputedStyle(el);
+          return !!st && st.display !== 'none' && st.visibility !== 'hidden';
+        };
+
+        const setNativeValue = (el, v) => {
+          const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+          if (setter) setter.call(el, v);
+          else el.value = v;
+        };
+
+        const typeByKeys = async (el, text) => {
+          el.focus();
+          setNativeValue(el, '');
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          for (const ch of text.toString()) {
+            setNativeValue(el, (el.value || '') + ch);
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            await pause(40, 100);
+          }
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+          el.dispatchEvent(new Event('blur', { bubbles: true }));
+          return true;
+        };
+
+        for (const key in input.values) {
+          const val = input.values[key];
+          const sels = input.selectors[key] || [];
+          let f = null;
+          for (const s of sels) {
+            f = document.querySelector(s);
+            if (f && isVisible(f)) break;
+          }
+
+          if (!f) {
+            out.push({ key, ok: false, note: 'not_found' });
+            continue;
+          }
+
+          const tag = f.tagName.toLowerCase();
+          let ok = false;
+          if (tag === 'select') {
+            const opts = Array.from(f.options);
+            const m = opts.find(o => norm(o.textContent).includes(norm(val)) || norm(o.value) === norm(val));
+            if (m) {
+              f.value = m.value;
+              f.dispatchEvent(new Event('change', { bubbles: true }));
+              ok = true;
+            }
+          } else {
+            ok = await typeByKeys(f, val);
+          }
+          out.push({ key, ok, note: 'filled' });
+          await pause(200, 450);
+        }
+        return out;
+      })();
+    ''';
+
+    dynamic raw;
+    try {
+      final asyncRes = await controller.callAsyncJavaScript(functionBody: 'return $js;');
+      raw = asyncRes?.value;
+    } catch (_) {
+      raw = await controller.evaluateJavascript(source: js);
+    }
+
+    final rows = (raw is List) ? raw : [];
+    final results = (rows as List).map((e) => FillFieldResult(
+      key: e['key'].toString(),
+      ok: e['ok'] == true,
+      note: e['note']?.toString(),
+    )).toList();
+
+    return FillRunResult(siteId: 'evus', results: results);
   }
 
   Future<void> injectTdacButtonHijack(
