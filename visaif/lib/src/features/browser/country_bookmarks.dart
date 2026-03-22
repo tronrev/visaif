@@ -25,5 +25,11 @@ class CountryBookmarks {
           'https://imigresen-online.imi.gov.my/mdac/main'),
       BookmarkSite('eVISA Malaysia', 'https://malaysiavisa.imi.gov.my/'),
     ],
+    'United States': [
+      BookmarkSite('EVUS (Electronic Visa Update System)',
+          'https://www.evus.gov/evus/#/enrollment/create/individual'),
+      BookmarkSite('ESTA (Visa Waiver Program)',
+          'https://esta.cbp.dhs.gov/esta'),
+    ],
   };
 }

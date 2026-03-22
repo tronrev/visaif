@@ -21,6 +21,9 @@ class AutofillEngineIos {
         return _fillTm30(controller, profile, debug: debug);
       case SupportedSite.tdac:
         return _fillTdac(controller, profile, debug: debug);
+      case SupportedSite.evus:
+        // TODO: Implement EVUS for iOS specifically if needed
+        return FillRunResult(siteId: site.name, results: []);
       case SupportedSite.genericVisa:
       case SupportedSite.unknown:
         return FillRunResult(siteId: site.name, results: []);
