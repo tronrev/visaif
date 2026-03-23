@@ -19,7 +19,7 @@ import 'test_helpers.dart';
 /// First run: set env UPDATE_GOLDENS=true to capture baselines.
 /// Subsequent runs: baselines are compared automatically.
 void main() {
-  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('TDAC autofill — screenshot comparison', (tester) async {
     await launchApp();
@@ -30,7 +30,7 @@ void main() {
     await tester.pump(const Duration(seconds: 8));
 
     // ── Before autofill ──────────────────────────────────────────
-    await captureScreenshot(binding, 'tdac_before_autofill');
+    await captureScreenshot(tester, 'tdac_before_autofill');
 
     // Tap the Autofill button (ElevatedButton labelled 'Autofill').
     final autofillBtn = find.text('Autofill');
@@ -43,7 +43,7 @@ void main() {
     }
 
     // ── After autofill ───────────────────────────────────────────
-    await captureScreenshot(binding, 'tdac_after_autofill');
+    await captureScreenshot(tester, 'tdac_after_autofill');
 
     // ── Golden comparison ────────────────────────────────────────
     await compareWithGolden('tdac_before_autofill');

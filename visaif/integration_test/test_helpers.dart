@@ -1,10 +1,14 @@
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:integration_test/integration_test.dart';
 import 'package:Visaif/src/features/profiles/profile.dart';
+import 'package:Visaif/src/app.dart';
 
 /// A fixed Chinese passport profile used across all integration tests.
 final testProfile = PassportProfile(
@@ -39,15 +43,28 @@ String goldenPath(String name) {
 ///
 /// Returns the raw PNG bytes.
 Future<Uint8List> captureScreenshot(
-  IntegrationTestWidgetsFlutterBinding binding,
+  WidgetTester tester,
   String name,
 ) async {
-  final bytes = await binding.takeScreenshot(name);
+  Uint8List bytes;
+  try {
+    // Attempt standard integration_test screenshot (works on mobile/web-driven).
+    final binding = IntegrationTestWidgetsFlutterBinding.instance;
+    bytes = Uint8List.fromList(await binding.takeScreenshot(name));
+  } catch (e) {
+    // Fallback for desktop (macOS/Windows/Linux) when method channel is missing.
+    // We capture the FIRST repaint boundary we find in the tree (usually root).
+    final boundary = tester.allRenderObjects.whereType<RenderRepaintBoundary>().first;
+    final image = await boundary.toImage(pixelRatio: tester.view.devicePixelRatio);
+    final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+    bytes = byteData!.buffer.asUint8List();
+  }
+
   final file = File(screenshotPath(name));
   await file.writeAsBytes(bytes);
   // ignore: avoid_print
   print('[screenshot] Saved ${file.path} (${bytes.length} bytes)');
-  return bytes;
+  return Uint8List.fromList(bytes);
 }
 
 /// Compares a captured screenshot against the stored golden baseline.

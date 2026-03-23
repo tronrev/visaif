@@ -10,7 +10,7 @@ import 'test_helpers.dart';
 /// Navigates to https://tm30.immigration.go.th/tm30/, captures before/after
 /// autofill screenshots, and compares against golden baselines.
 void main() {
-  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('TM30 autofill — screenshot comparison', (tester) async {
     await launchApp();
@@ -25,7 +25,7 @@ void main() {
     await tester.pump(const Duration(seconds: 10));
 
     // ── Before autofill ──────────────────────────────────────────
-    await captureScreenshot(binding, 'tm30_before_autofill');
+    await captureScreenshot(tester, 'tm30_before_autofill');
 
     final autofillBtn = find.text('Autofill');
     if (autofillBtn.evaluate().isNotEmpty) {
@@ -36,7 +36,7 @@ void main() {
     }
 
     // ── After autofill ───────────────────────────────────────────
-    await captureScreenshot(binding, 'tm30_after_autofill');
+    await captureScreenshot(tester, 'tm30_after_autofill');
 
     // ── Golden comparison ────────────────────────────────────────
     await compareWithGolden('tm30_before_autofill');

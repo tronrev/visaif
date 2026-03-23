@@ -10,7 +10,7 @@ import 'test_helpers.dart';
 /// Navigates to https://www.evus.gov/evus/#/enrollment/create/individual,
 /// captures before/after autofill screenshots, and compares against baselines.
 void main() {
-  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('EVUS autofill — screenshot comparison', (tester) async {
     await launchApp();
@@ -28,7 +28,7 @@ void main() {
     await tester.pump(const Duration(seconds: 12));
 
     // ── Before autofill ──────────────────────────────────────────
-    await captureScreenshot(binding, 'evus_before_autofill');
+    await captureScreenshot(tester, 'evus_before_autofill');
 
     final autofillBtn = find.text('Autofill');
     if (autofillBtn.evaluate().isNotEmpty) {
@@ -39,7 +39,7 @@ void main() {
     }
 
     // ── After autofill ───────────────────────────────────────────
-    await captureScreenshot(binding, 'evus_after_autofill');
+    await captureScreenshot(tester, 'evus_after_autofill');
 
     // ── Golden comparison ────────────────────────────────────────
     await compareWithGolden('evus_before_autofill');
