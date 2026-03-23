@@ -239,9 +239,13 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                   : InAppWebView(
                       initialSettings: InAppWebViewSettings(
                         javaScriptEnabled: true,
+                        domStorageEnabled: true,
                         cacheEnabled: true,
                         incognito: false,
                         thirdPartyCookiesEnabled: true,
+                        allowsBackForwardNavigationGestures: true,
+                        userAgent:
+                            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
                       ),
                       initialUrlRequest: URLRequest(url: WebUri(_urlCtrl.text)),
                       onWebViewCreated: (c) async {
@@ -306,11 +310,13 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                         await _updateToolbarForUri(c, uri);
                       },
                       onReceivedError: (c, req, err) {
+                        debugPrint('Visaif WebView Error: ${err.description}');
                         if (_autofillDebug) {
                           _toast('Load error: ${err.description}');
                         }
                       },
                       onReceivedHttpError: (c, req, resp) {
+                        debugPrint('Visaif HTTP Error: ${resp.statusCode}');
                         if (_autofillDebug) {
                           _toast('HTTP error: ${resp.statusCode}');
                         }
