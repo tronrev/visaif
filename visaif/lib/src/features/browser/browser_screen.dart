@@ -6,6 +6,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:Visaif/src/features/browser/autofill/autofill_engine.dart';
 import 'package:Visaif/src/features/browser/autofill/autofill_engine_ios.dart';
 import 'package:Visaif/src/features/browser/cookie_store.dart';
@@ -44,6 +45,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
   bool _canGoBack = false;
   bool _canGoForward = false;
   bool _launcherReady = false;
+  bool _cloudflareStuck = false;
 
   @override
   void initState() {
@@ -233,10 +235,38 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                 ],
               ),
             ),
+            if (_cloudflareStuck)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                color: Colors.orange.shade50,
+                child: Row(
+                  children: [
+                    const Icon(Icons.shield, size: 18, color: Colors.orange),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'Cloudflare challenge detected. If it keeps looping, open in system browser.',
+                        style: TextStyle(fontSize: 12, color: Colors.orange),
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: _openInExternalBrowser,
+                      icon: const Icon(Icons.open_in_new, size: 16),
+                      label: const Text('Open in Browser'),
+                    ),
+                  ],
+                ),
+              ),
             Expanded(
               child: !_launcherReady
                   ? const Center(child: CircularProgressIndicator())
-                  : InAppWebView(
+                  : Stack(
+                      children: [
+                        InAppWebView(
                       initialSettings: InAppWebViewSettings(
                         javaScriptEnabled: true,
                         domStorageEnabled: true,
@@ -244,8 +274,14 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                         incognito: false,
                         thirdPartyCookiesEnabled: true,
                         allowsBackForwardNavigationGestures: true,
-                        userAgent:
-                            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+                        // Do NOT set a custom userAgent. Cloudflare's bot
+                        // detection compares the declared UA against the
+                        // actual browser fingerprint (TLS, JS engine, etc.).
+                        // A UA claiming "Chrome 122" while the real engine is
+                        // WKWebView triggers a fingerprint mismatch, causing
+                        // the Turnstile challenge to loop indefinitely.
+                        // Using the default WKWebView UA lets Cloudflare
+                        // properly identify and clear the WebView.
                       ),
                       initialUrlRequest: URLRequest(url: WebUri(_urlCtrl.text)),
                       onWebViewCreated: (c) async {
@@ -305,6 +341,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                       },
                       onLoadStop: (c, uri) async {
                         await _updateToolbarForUri(c, uri);
+                        await _detectCloudflare(c, uri);
                       },
                       onUpdateVisitedHistory: (c, uri, isAndroidReload) async {
                         await _updateToolbarForUri(c, uri);
@@ -321,8 +358,10 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                           _toast('HTTP error: ${resp.statusCode}');
                         }
                       },
+                        ),
+                      ],
                     ),
-            ),
+              ),
           ],
         ),
       ),
@@ -479,7 +518,10 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
     await _controller?.loadUrl(
       urlRequest: URLRequest(url: WebUri(uri.toString())),
     );
-    setState(() => _current = uri);
+    setState(() {
+      _current = uri;
+      _cloudflareStuck = false;
+    });
   }
 
   Future<void> _autoFill(PassportProfile profile) async {
@@ -553,6 +595,47 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
   bool _looksLikeTdacArrival(Uri uri) {
     final u = uri.toString().toLowerCase();
     return u.contains('tdac.immigration.go.th') && u.contains('arrival-card');
+  }
+
+  /// Detects whether the current page is stuck on a Cloudflare challenge.
+  /// Cloudflare interstitials typically have a title like "Just a moment..."
+  /// and the body contains challenge-platform script markers.
+  Future<void> _detectCloudflare(
+    InAppWebViewController c,
+    WebUri? uri,
+  ) async {
+    try {
+      final title = (await c.getTitle()) ?? '';
+      final html = await c.evaluateJavascript(source: '''
+        (document.title + ' ' + document.body?.innerText?.substring(0, 500))
+      ''') as String? ?? '';
+
+      final combined = '$title $html'.toLowerCase();
+      final isChallenge = combined.contains('just a moment') ||
+          combined.contains('cloudflare') ||
+          combined.contains('challenge-platform') ||
+          combined.contains('cf-browser-verification') ||
+          combined.contains('turnstile');
+
+      if (isChallenge && mounted) {
+        setState(() => _cloudflareStuck = true);
+      } else if (_cloudflareStuck && mounted) {
+        setState(() => _cloudflareStuck = false);
+      }
+    } catch (_) {
+      // If JS evaluation fails, don't assume Cloudflare.
+    }
+  }
+
+  /// Opens the current URL in the system's default browser as a fallback
+  /// when Cloudflare cannot be resolved inside the WebView.
+  Future<void> _openInExternalBrowser() async {
+    final uri = _current;
+    try {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (e) {
+      _toast('Could not open browser: $e');
+    }
   }
 
   Future<void> _injectTdacPhoneSubmitHook(
