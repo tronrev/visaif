@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:convert';
 
 import 'package:file_selector/file_selector.dart';
@@ -9,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:Visaif/src/features/browser/autofill/autofill_engine.dart';
 import 'package:Visaif/src/features/browser/autofill/autofill_engine_ios.dart';
+import 'package:Visaif/src/features/browser/browser_download_service.dart';
 import 'package:Visaif/src/features/browser/cookie_store.dart';
 import 'package:Visaif/src/features/browser/country_bookmarks.dart';
 import 'package:Visaif/src/features/browser/credential_store.dart';
@@ -37,6 +39,7 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
   String? _savedCountry;
   String? _savedSiteUrl;
   InAppWebViewController? _controller;
+  final _downloadService = BrowserDownloadService();
   final _cookieStore = ProfileCookieStore();
   final _credentialStore = ProfileCredentialStore();
   final _ocr = PassportOcrService();
@@ -267,101 +270,203 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                   : Stack(
                       children: [
                         InAppWebView(
-                      initialSettings: InAppWebViewSettings(
-                        javaScriptEnabled: true,
-                        domStorageEnabled: true,
-                        cacheEnabled: true,
-                        incognito: false,
-                        thirdPartyCookiesEnabled: true,
-                        allowsBackForwardNavigationGestures: true,
-                        // Do NOT set a custom userAgent. Cloudflare's bot
-                        // detection compares the declared UA against the
-                        // actual browser fingerprint (TLS, JS engine, etc.).
-                        // A UA claiming "Chrome 122" while the real engine is
-                        // WKWebView triggers a fingerprint mismatch, causing
-                        // the Turnstile challenge to loop indefinitely.
-                        // Using the default WKWebView UA lets Cloudflare
-                        // properly identify and clear the WebView.
-                      ),
-                      initialUrlRequest: URLRequest(url: WebUri(_urlCtrl.text)),
-                      onWebViewCreated: (c) async {
-                        _controller = c;
-                        c.addJavaScriptHandler(
-                          handlerName: 'visaifCredentialsSubmit',
-                          callback: (args) async {
-                            if (args.isEmpty || args.first is! Map) return;
-                            final m = args.first as Map;
-                            await _onCredentialSubmitted(
-                              username: (m['username'] ?? '').toString(),
-                              password: (m['password'] ?? '').toString(),
-                              url: (m['url'] ?? '').toString(),
+                          initialSettings: InAppWebViewSettings(
+                            javaScriptEnabled: true,
+                            domStorageEnabled: true,
+                            cacheEnabled: true,
+                            incognito: false,
+                            thirdPartyCookiesEnabled: true,
+                            useOnDownloadStart: true,
+                            useShouldOverrideUrlLoading: true,
+                            allowsBackForwardNavigationGestures: true,
+                            // Do NOT set a custom userAgent. Cloudflare's bot
+                            // detection compares the declared UA against the
+                            // actual browser fingerprint (TLS, JS engine, etc.).
+                            // A UA claiming "Chrome 122" while the real engine is
+                            // WKWebView triggers a fingerprint mismatch, causing
+                            // the Turnstile challenge to loop indefinitely.
+                            // Using the default WKWebView UA lets Cloudflare
+                            // properly identify and clear the WebView.
+                          ),
+                          initialUserScripts: UnmodifiableListView<UserScript>([
+                            UserScript(
+                              source: _downloadService.blobDownloadHooksScript,
+                              injectionTime:
+                                  UserScriptInjectionTime.AT_DOCUMENT_START,
+                              contentWorld: ContentWorld.PAGE,
+                            ),
+                          ]),
+                          initialUrlRequest:
+                              URLRequest(url: WebUri(_urlCtrl.text)),
+                          onWebViewCreated: (c) async {
+                            _controller = c;
+                            c.addJavaScriptHandler(
+                              handlerName: 'visaifCredentialsSubmit',
+                              callback: (args) async {
+                                if (args.isEmpty || args.first is! Map) return;
+                                final m = args.first as Map;
+                                await _onCredentialSubmitted(
+                                  username: (m['username'] ?? '').toString(),
+                                  password: (m['password'] ?? '').toString(),
+                                  url: (m['url'] ?? '').toString(),
+                                );
+                              },
                             );
-                          },
-                        );
-                        c.addJavaScriptHandler(
-                          handlerName: 'visaifTdacPhoneSubmit',
-                          callback: (args) async {
-                            if (args.isEmpty || args.first is! Map) return;
-                            final m = args.first as Map;
-                            await _onTdacPhoneSubmitted(
-                              phone: (m['phone'] ?? '').toString(),
-                              url: (m['url'] ?? '').toString(),
+                            c.addJavaScriptHandler(
+                              handlerName: 'visaifTdacPhoneSubmit',
+                              callback: (args) async {
+                                if (args.isEmpty || args.first is! Map) return;
+                                final m = args.first as Map;
+                                await _onTdacPhoneSubmitted(
+                                  phone: (m['phone'] ?? '').toString(),
+                                  url: (m['url'] ?? '').toString(),
+                                );
+                              },
                             );
-                          },
-                        );
 
-                        c.addJavaScriptHandler(
-                          handlerName: 'visaifTdacTriggerAutofill',
-                          callback: (args) async {
-                            debugPrint(
-                              'Visaif: Received visaifTdacTriggerAutofill from JS',
+                            c.addJavaScriptHandler(
+                              handlerName: 'visaifTdacTriggerAutofill',
+                              callback: (args) async {
+                                debugPrint(
+                                  'Visaif: Received visaifTdacTriggerAutofill from JS',
+                                );
+                                final profiles = ref.read(profilesProvider);
+                                final activeId =
+                                    ref.read(activeProfileIdProvider);
+                                final active = profiles
+                                    .where((p) => p.id == activeId)
+                                    .firstOrNull;
+                                if (active != null) {
+                                  await _autoFill(active);
+                                } else {
+                                  debugPrint(
+                                    'Visaif: visaifTdacTriggerAutofill failed: active profile is null',
+                                  );
+                                }
+                              },
                             );
-                            final profiles = ref.read(profilesProvider);
-                            final activeId = ref.read(activeProfileIdProvider);
-                            final active = profiles
-                                .where((p) => p.id == activeId)
-                                .firstOrNull;
-                            if (active != null) {
-                              await _autoFill(active);
-                            } else {
-                              debugPrint(
-                                'Visaif: visaifTdacTriggerAutofill failed: active profile is null',
+                            c.addJavaScriptHandler(
+                              handlerName:
+                                  BrowserDownloadService.blobChunkHandlerName,
+                              callback: (args) async {
+                                if (args.isEmpty || args.first is! Map) {
+                                  return false;
+                                }
+                                final chunk = args.first as Map;
+                                try {
+                                  return await _downloadService.acceptBlobChunk(
+                                    context: context,
+                                    chunk: chunk,
+                                  );
+                                } on Exception catch (error, stackTrace) {
+                                  _downloadService.discardBlobTransfer(chunk);
+                                  debugPrint(
+                                    'Visaif download error: $error\n$stackTrace',
+                                  );
+                                  if (context.mounted) {
+                                    _downloadService.showFailure(context);
+                                  }
+                                  return false;
+                                }
+                              },
+                            );
+                            c.addJavaScriptHandler(
+                              handlerName:
+                                  BrowserDownloadService.blobFailureHandlerName,
+                              callback: (args) {
+                                debugPrint(
+                                    'Visaif blob download failed: $args');
+                                _downloadService.showFailure(context);
+                                return true;
+                              },
+                            );
+                            c.addJavaScriptHandler(
+                              handlerName: BrowserDownloadService
+                                  .blobCompleteHandlerName,
+                              callback: (args) {
+                                if (args.isEmpty || args.first is! Map) {
+                                  return false;
+                                }
+                                final result = args.first as Map;
+                                return _downloadService
+                                    .prepareBlobPreviewNavigation(
+                                  url: (result['url'] ?? '').toString(),
+                                  sourceUrl:
+                                      (result['sourceUrl'] ?? '').toString(),
+                                  fileName:
+                                      (result['fileName'] ?? '').toString(),
+                                  mimeType:
+                                      (result['mimeType'] ?? '').toString(),
+                                );
+                              },
+                            );
+
+                            final id = ref.read(activeProfileIdProvider);
+                            if (id != null && _current.host.isNotEmpty) {
+                              await _cookieStore.restoreFor(
+                                profileId: id,
+                                uri: _current,
                               );
                             }
                           },
-                        );
-
-                        final id = ref.read(activeProfileIdProvider);
-                        if (id != null && _current.host.isNotEmpty) {
-                          await _cookieStore.restoreFor(
-                            profileId: id,
-                            uri: _current,
-                          );
-                        }
-                      },
-                      onLoadStop: (c, uri) async {
-                        await _updateToolbarForUri(c, uri);
-                        await _detectCloudflare(c, uri);
-                      },
-                      onUpdateVisitedHistory: (c, uri, isAndroidReload) async {
-                        await _updateToolbarForUri(c, uri);
-                      },
-                      onReceivedError: (c, req, err) {
-                        debugPrint('Visaif WebView Error: ${err.description}');
-                        if (_autofillDebug) {
-                          _toast('Load error: ${err.description}');
-                        }
-                      },
-                      onReceivedHttpError: (c, req, resp) {
-                        debugPrint('Visaif HTTP Error: ${resp.statusCode}');
-                        if (_autofillDebug) {
-                          _toast('HTTP error: ${resp.statusCode}');
-                        }
-                      },
+                          onLoadStop: (c, uri) async {
+                            await _downloadService.installBlobDownloadHooks(c);
+                            await _updateToolbarForUri(c, uri);
+                            await _detectCloudflare(c, uri);
+                          },
+                          shouldOverrideUrlLoading: (c, action) async {
+                            final url = action.request.url?.toString();
+                            if (url?.startsWith('blob:') == true) {
+                              if (_downloadService
+                                  .allowBlobPreviewNavigation(url!)) {
+                                return NavigationActionPolicy.ALLOW;
+                              }
+                              await _downloadService.downloadBlobFromPage(
+                                c,
+                                url: url,
+                                fileName: '',
+                              );
+                              return NavigationActionPolicy.CANCEL;
+                            }
+                            return NavigationActionPolicy.ALLOW;
+                          },
+                          onDownloadStartRequest: (c, request) async {
+                            try {
+                              await _downloadService.downloadRequest(
+                                context: context,
+                                controller: c,
+                                request: request,
+                              );
+                            } on Exception catch (error, stackTrace) {
+                              debugPrint(
+                                'Visaif download error: $error\n$stackTrace',
+                              );
+                              if (context.mounted) {
+                                _downloadService.showFailure(context);
+                              }
+                            }
+                          },
+                          onUpdateVisitedHistory:
+                              (c, uri, isAndroidReload) async {
+                            await _updateToolbarForUri(c, uri);
+                          },
+                          onReceivedError: (c, req, err) {
+                            debugPrint(
+                                'Visaif WebView Error: ${err.description}');
+                            if (_autofillDebug) {
+                              _toast('Load error: ${err.description}');
+                            }
+                          },
+                          onReceivedHttpError: (c, req, resp) {
+                            debugPrint('Visaif HTTP Error: ${resp.statusCode}');
+                            if (_autofillDebug) {
+                              _toast('HTTP error: ${resp.statusCode}');
+                            }
+                          },
                         ),
                       ],
                     ),
-              ),
+            ),
           ],
         ),
       ),

@@ -1,6 +1,11 @@
+import 'package:file_picker/file_picker.dart' as mobile_file_picker;
+import 'package:file_selector/file_selector.dart' as desktop_file_selector;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:Visaif/src/features/browser/browser_download_service.dart';
 import 'package:Visaif/src/features/profiles/profile.dart';
 import 'package:Visaif/src/features/profiles/profile_providers.dart';
 
@@ -44,6 +49,9 @@ class SettingsScreen extends ConsumerWidget {
                     );
                   },
                 )),
+          const Divider(),
+          _buildSectionHeader(context, 'Downloads'),
+          const _DownloadLocationTile(),
           const Divider(),
           _buildSectionHeader(context, 'Join Community'),
           ListTile(
@@ -129,6 +137,110 @@ class SettingsScreen extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _DownloadLocationTile extends StatefulWidget {
+  const _DownloadLocationTile();
+
+  @override
+  State<_DownloadLocationTile> createState() => _DownloadLocationTileState();
+}
+
+class _DownloadLocationTileState extends State<_DownloadLocationTile> {
+  String? _directory;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDirectory();
+  }
+
+  Future<void> _loadDirectory() async {
+    final preferences = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      _directory = preferences.getString(
+        BrowserDownloadService.downloadDirectoryPreferenceKey,
+      );
+      _loading = false;
+    });
+  }
+
+  Future<void> _chooseDirectory() async {
+    try {
+      final isMobile =
+          !kIsWeb &&
+          (defaultTargetPlatform == TargetPlatform.android ||
+              defaultTargetPlatform == TargetPlatform.iOS);
+      final selected = isMobile
+          ? await mobile_file_picker.FilePicker.platform.getDirectoryPath(
+              initialDirectory: _directory,
+            )
+          : await desktop_file_selector.getDirectoryPath(
+              initialDirectory: _directory,
+              confirmButtonText: 'Use this folder',
+            );
+      if (selected == null) return;
+      final preferences = await SharedPreferences.getInstance();
+      await preferences.setString(
+        BrowserDownloadService.downloadDirectoryPreferenceKey,
+        selected,
+      );
+      if (!mounted) return;
+      setState(() => _directory = selected);
+      _showMessage('Download folder updated');
+    } on Exception catch (error, stackTrace) {
+      debugPrint('Could not choose download folder: $error\n$stackTrace');
+      if (mounted) _showMessage('Could not choose download folder');
+    }
+  }
+
+  Future<void> _resetDirectory() async {
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.remove(
+      BrowserDownloadService.downloadDirectoryPreferenceKey,
+    );
+    if (!mounted) return;
+    setState(() => _directory = null);
+    _showMessage('Using the default download location');
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final subtitle = _loading
+        ? 'Loading…'
+        : _directory ??
+            'Automatic: ~/Downloads on macOS; choose a location on mobile or when no desktop folder is available';
+    return ListTile(
+      leading: const Icon(Icons.download_outlined),
+      title: const Text('Download location'),
+      subtitle: Text(subtitle),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (_directory != null)
+            IconButton(
+              tooltip: 'Use default download location',
+              onPressed: _loading ? null : _resetDirectory,
+              icon: const Icon(Icons.restart_alt),
+            ),
+          IconButton(
+            tooltip: 'Choose download folder',
+            onPressed: _loading ? null : _chooseDirectory,
+            icon: const Icon(Icons.folder_open),
+          ),
+        ],
+      ),
+      onTap: _loading ? null : _chooseDirectory,
     );
   }
 }
