@@ -23,33 +23,50 @@ class Tm30FieldMapping {
   /// Best-effort CSS selector candidates (fast path).
   static const selectors = <String, List<String>>{
     'passportNo': [
+      'input[formcontrolname="passportNo"]',
       'input[name="passportNo"]',
       '#passportNo',
       'input[placeholder*="Passport" i]',
       'input[aria-label*="Passport" i]',
     ],
     'firstName': [
+      'input[formcontrolname="firstName"]',
       'input[name="firstName"]',
       '#firstName',
       'input[placeholder*="First" i]',
       'input[aria-label*="First" i]',
     ],
     'middleName': [
+      'input[formcontrolname="middleName"]',
       'input[name="middleName"]',
       '#middleName',
       'input[placeholder*="Middle" i]',
       'input[aria-label*="Middle" i]',
     ],
     'lastName': [
+      'input[formcontrolname="familyName"]',
       'input[name="lastName"]',
       '#lastName',
       'input[placeholder*="Last" i]',
       'input[aria-label*="Last" i]',
     ],
-    'dobDay': ['input[name="birthDay"]', '#birthDay'],
-    'dobMonth': ['input[name="birthMonth"]', '#birthMonth'],
-    'dobYear': ['input[name="birthYear"]', '#birthYear'],
+    'dobDay': [
+      'input[formcontrolname="dayOfBirth"]',
+      'input[name="birthDay"]',
+      '#birthDay',
+    ],
+    'dobMonth': [
+      'input[formcontrolname="monthOfBirth"]',
+      'input[name="birthMonth"]',
+      '#birthMonth',
+    ],
+    'dobYear': [
+      'input[formcontrolname="yearOfBirth"]',
+      'input[name="birthYear"]',
+      '#birthYear',
+    ],
     'nationality': [
+      'input[role="combobox"]',
       'select[name="nationality"]',
       '#nationality',
       'input[placeholder*="Nationality" i]',
@@ -57,12 +74,14 @@ class Tm30FieldMapping {
       '[role="combobox"][aria-label*="Nationality" i]',
     ],
     'gender': [
+      'mat-select[formcontrolname="genderCode"]',
       'select[name="gender"]',
       '#gender',
       'input[placeholder*="Gender" i]',
       '[role="combobox"][aria-label*="Gender" i]',
     ],
     'phone': [
+      'input[formcontrolname="phoneNo"]',
       'input[name="phone"]',
       '#phone',
       'input[type="tel"]',

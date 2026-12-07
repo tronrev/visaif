@@ -672,6 +672,7 @@ class AutofillEngine {
         const norm = (s) => (s || '').toString().replace(/\\s+/g, ' ').trim().toLowerCase();
         const sleep = (ms) => new Promise(r => setTimeout(r, ms));
         const pause = async (a=140,b=360) => await sleep(Math.floor(a + Math.random() * (b-a+1)));
+        const used = new Set();
 
         const isField = (el) => {
           if (!el) return false;
@@ -686,6 +687,28 @@ class AutofillEngine {
           return style && style.display !== 'none' && style.visibility !== 'hidden';
         };
 
+        const findByLabel = (key) => {
+          const hints = (input.labels[key] || []).map(norm);
+          const candidates = Array.from(document.querySelectorAll(
+            'input,textarea,select,[role="combobox"],[role="textbox"]'
+          )).filter(el => isVisibleEditable(el) && !used.has(el));
+          let best = null;
+          for (const label of document.querySelectorAll('label,span,div,mat-label,.mat-mdc-floating-label')) {
+            const text = norm(label.textContent || label.innerText);
+            if (!text || text.length > 120 || !hints.some(hint => text.includes(hint))) continue;
+            const labelRect = label.getBoundingClientRect();
+            for (const el of candidates) {
+              const rect = el.getBoundingClientRect();
+              const dx = Math.abs((rect.left + rect.width / 2) - (labelRect.left + labelRect.width / 2));
+              const dy = Math.abs((rect.top + rect.height / 2) - (labelRect.top + labelRect.height / 2));
+              if (dy > 160) continue;
+              const score = dx + dy * 1.8;
+              if (!best || score < best.score) best = { el, score };
+            }
+          }
+          return best?.el || null;
+        };
+
         const dispatchAll = (el) => {
           el.dispatchEvent(new Event('input', { bubbles: true }));
           el.dispatchEvent(new Event('change', { bubbles: true }));
@@ -698,7 +721,7 @@ class AutofillEngine {
           else el.value = v;
         };
 
-        const setValue = async (el, value) => {
+        const typeText = async (el, value, dispatchFinalEvents = true) => {
           const v = (value ?? '').toString();
           el.focus();
           setNativeValue(el, '');
@@ -709,8 +732,63 @@ class AutofillEngine {
             el.dispatchEvent(new Event('input', { bubbles: true }));
             await pause(30, 90);
           }
-          dispatchAll(el);
+          if (dispatchFinalEvents) dispatchAll(el);
           return true;
+        };
+
+        const visibleOptions = () => Array.from(new Set(document.querySelectorAll(
+          '[role="option"],mat-option,.mat-mdc-option'
+        ))).filter(el => {
+          const style = window.getComputedStyle(el);
+          return style && style.display !== 'none' && style.visibility !== 'hidden' &&
+            el.getBoundingClientRect().width > 0;
+        });
+
+        const selectOption = async (options, wanted) => {
+          const match = options.find(option => wanted(norm(option.textContent || option.innerText)));
+          if (!match) return false;
+          match.click();
+          await pause(200, 400);
+          return true;
+        };
+
+        const fillNationality = async (el, value) => {
+          await typeText(el, value, false);
+          await pause(300, 600);
+          const wanted = norm(value);
+          const options = visibleOptions();
+          const match = options.find(option => norm(option.textContent || option.innerText).includes(wanted)) ||
+            (options.length === 1 ? options[0] : null);
+          if (!match) return false;
+          match.click();
+          await pause(200, 400);
+          return true;
+        };
+
+        const fillGender = async (el, value) => {
+          const gender = norm(value);
+          const female = gender === 'f' || gender.includes('female') || gender.includes('หญิง');
+          const male = gender === 'm' || gender.includes('male') || gender.includes('ชาย');
+          if (!female && !male) return false;
+
+          if ((el.tagName || '').toLowerCase() === 'select') {
+            const options = Array.from(el.options || []);
+            const option = options.find(item => {
+              const text = norm(item.textContent || item.value);
+              return female ? text.includes('female') || text.includes('หญิง') :
+                (text.includes('male') || text.includes('ชาย')) && !text.includes('female');
+            });
+            if (!option) return false;
+            el.value = option.value;
+            dispatchAll(el);
+            return true;
+          }
+
+          el.click();
+          await pause(200, 400);
+          return await selectOption(visibleOptions(), text => female
+            ? text.includes('female') || text.includes('หญิง')
+            : (text.includes('male') || text.includes('ชาย')) && !text.includes('female'));
         };
 
         for (const key in input.values) {
@@ -720,15 +798,26 @@ class AutofillEngine {
           let target = null;
           const sels = input.selectors[key] || [];
           for (const s of sels) {
-            const el = document.querySelector(s);
-            if (isVisibleEditable(el)) { target = el; break; }
+            const el = Array.from(document.querySelectorAll(s)).find(isVisibleEditable);
+            if (el) { target = el; break; }
           }
-          
-          if (target) {
-            const ok = await setValue(target, val);
-            out.push({ key, ok, note: 'filled' });
-            await pause(150, 350);
+          target = target || findByLabel(key);
+          if (!target) {
+            out.push({ key, ok: false, note: 'not_found' });
+            continue;
           }
+
+          let ok;
+          if (key === 'nationality') {
+            ok = await fillNationality(target, val);
+          } else if (key === 'gender') {
+            ok = await fillGender(target, val);
+          } else {
+            ok = await typeText(target, val);
+          }
+          used.add(target);
+          out.push({ key, ok, note: ok ? 'filled' : 'option_not_found' });
+          await pause(150, 350);
         }
         window.scrollTo(0, 0);
         return out;
